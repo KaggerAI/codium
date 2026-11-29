@@ -818,6 +818,13 @@ behaviour-neutral on the gate. `mode = "computed"` is implemented and tested alo
 Mars-**Jupiter**. A test asserts the two modes disagree on today's antardasha, so the tradeoff
 cannot silently disappear. Every result carries `source`.
 
+**Update 2026-11-29: the default is now `computed`.** No standard ayanamsa reproduces the
+calibrated Moon at 00:00 IST (Lahiri 93.98°, True Chitra 94.00°, KP 94.08°, Bhasin 95.08°, Raman
+95.43°), and most published readings date the Mars MD from Sep 2025, which only `computed` gives.
+§28's printed tables and Rule G1/G4 dates were rewritten to the computed chain on the same day,
+and `test_section_28_tables_match_the_default_calibration` keeps the rulebook and the default in
+step. Running AD on 2026-11-29: Mars-Rahu (2026-02-05 → 2027-02-24).
+
 Three things worth recording:
 
 1. **A second table was missing from the rulebook, in the same shape as the dignity gap.** §29

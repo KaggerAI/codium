@@ -146,6 +146,44 @@ def _format_trend(m):
     return s
 
 
+# A relative move counts as sustained when the 10-day gap to the benchmark is at least this many
+# percentage points and the 20-day gap points the same way.
+RELATIVE_SUSTAINED_PTS = 2.0
+
+
+def _relative_to(m, base):
+    """
+    Percentage-point gap between an index's and a benchmark's 5/10/20-day changes.
+
+    A sector down 2% while the Nifty is down 6% is +4 points: outperforming, even though its own
+    trend is negative. "Beats the Nifty" calls must be checked against this, not the absolute trend.
+    """
+    if not m or not base:
+        return {}
+    out = {}
+    for key in ("chg_5d", "chg_10d", "chg_20d"):
+        if m.get(key) is not None and base.get(key) is not None:
+            out[key] = m[key] - base[key]
+    return out
+
+
+def _format_relative(rel, base_name="Nifty 50"):
+    """Render _relative_to output as ' | vs Nifty 50: 5d +0.8 pts, ...' with a sustained-gap tag."""
+    if not rel:
+        return ""
+    parts = ["%s %+.1f pts" % (label, rel[key])
+             for key, label in (("chg_5d", "5d"), ("chg_10d", "10d"), ("chg_20d", "20d"))
+             if key in rel]
+    s = " | vs %s: %s" % (base_name, ", ".join(parts))
+    r10, r20 = rel.get("chg_10d"), rel.get("chg_20d")
+    if r10 is not None and r20 is not None:
+        if r10 >= RELATIVE_SUSTAINED_PTS and r20 > 0:
+            s += "  [OUTPERFORMING %s]" % base_name.upper()
+        elif r10 <= -RELATIVE_SUSTAINED_PTS and r20 < 0:
+            s += "  [UNDERPERFORMING %s]" % base_name.upper()
+    return s
+
+
 # Macro instrument universe grouped by category.
 # Each entry: (display_name, yfinance_symbol_or_None, (tv_symbol, tv_exchange)_or_None).
 # yfinance (Yahoo) is the primary source; tvDatafeed (TradingView) is the fallback for
@@ -390,9 +428,14 @@ def get_live_market_data():
         "Each line: latest level, then the multi-session trend — 1d/5d/10d/20d % change, "
         "count of down sessions in the last 10, and position vs the ~20-day moving average. "
         "A [SUSTAINED DECLINE] / [SUSTAINED RALLY] tag marks a sustained multi-session move. "
-        "Per Stage 7.5, reconcile EVERY directional call (sector, index, metal/commodity, "
-        "currency, bond yield, volatility, crypto) against this tape.\n"
+        "Per Section 30 step 5c, check EVERY directional call (sector, index, metal/commodity, "
+        "currency, bond yield, volatility, crypto) against this tape. Indian indices also show "
+        "their gap to the Nifty 50 ('vs Nifty 50', in percentage points): use that, not the "
+        "index's own trend, for a call that it will beat or lag the Nifty. "
+        f"[OUTPERFORMING NIFTY 50] / [UNDERPERFORMING NIFTY 50] mark a 10-day gap of "
+        f"{RELATIVE_SUSTAINED_PTS:.0f}+ points that also holds over 20 days.\n"
     )
+    relative_categories = ("Indian Indices (Breadth)", "Indian Sector Indices")
 
     global_prices = {}
     usd_inr = 84.0
@@ -407,10 +450,13 @@ def get_live_market_data():
             global_prices[name] = {"price": price, "change": change_pct, "metrics": metrics}
             if name == "USD/INR":
                 usd_inr = price
+            relative = ""
+            if category in relative_categories and name != "Nifty 50" and "Nifty 50" in global_prices:
+                relative = _format_relative(_relative_to(metrics, global_prices["Nifty 50"]["metrics"]))
             if "Yield" in name:
                 results.append(f"- **{name}**: {price:.3f}% | {_format_trend(metrics)}")
             else:
-                results.append(f"- **{name}**: {price:,.2f} | {_format_trend(metrics)}")
+                results.append(f"- **{name}**: {price:,.2f} | {_format_trend(metrics)}{relative}")
 
     # India 10Y Yield — Trading Economics
     india_10y = _fetch_india_10y_yield_trading_economics()

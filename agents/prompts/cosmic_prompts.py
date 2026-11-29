@@ -26,6 +26,8 @@ COSMIC_PDF_AUGMENTATION_TEXT = """
 
 This section provides classical Jyotish principles for financial and mundane forecasting.
 Cross-reference these with live planetary data to produce grounded Vedic analysis.
+All sign, nakshatra and house rules in this rulebook use the SIDEREAL zodiac (Lahiri). FEED 2 also
+lists tropical positions for reference only; never use them with these tables.
 
 ---
 
@@ -34,7 +36,9 @@ Cross-reference these with live planetary data to produce grounded Vedic analysi
 Use these mappings when forecasting commodity prices based on planetary transits/aspects.
 When a planet is afflicted (combust, retrograde, conjunct malefic), commodities it governs face
 supply disruption and price increases. When strong (exalted, own sign, aspected by benefics),
-those commodities become abundant and prices stabilize or fall.
+those commodities become abundant and prices stabilize or fall. When one planet is both (e.g.
+retrograde but exalted), these rules point opposite ways: Section 30 step 2 makes such a call
+CONDITIONAL.
 
 | Planet | Governs (Commodities & Assets) |
 |--------|-------------------------------|
@@ -78,6 +82,7 @@ Every month when the Sun enters a new sign, it triggers directional political an
 **Evaluation Rule:**
 - Afflicted Ingress = Sun or Ingress Lagna conjoined, aspected, or hemmed by malefics (Mars, Saturn, Rahu, Ketu). Triggers Scarcity / Teji.
 - Benefic Ingress = Sun or Ingress Lagna conjoined or aspected by benefics (Jupiter, Venus, strong Mercury). Triggers Abundance / Manda.
+- No feed supplies the Ingress Lagna (the ascendant at the moment of entry). Judge the ingress from the Sun's own condition and say that the lagna was not available.
 
 | Sun enters | Political Baseline Trend | Activated Commodities | Afflicted Trend (Scarcity / Teji) | Benefic Trend (Abundance / Manda) |
 |---|---|---|---|---|
@@ -95,7 +100,7 @@ Every month when the Sun enters a new sign, it triggers directional political an
 | Pisces | Same as Leo pattern | All commodities, precious stones, oil, ghee | AGGRESSIVE UPWARD: Widespread supply chain asset inflation | MARKET STABILITY: Broad correction; wholesale prices soften |
 
 **Conflict Resolution Note for Ingress Mappings:**
-If the Ingress chart contains mixed signals (e.g., Sun conjunct Mars but aspected by Jupiter), route the calculation directly through the Conflict Resolution Engine V2: Weight Normalization Matrix (Section 17) to resolve the conflicting vectors using the balanced Quantum Velocity Scale (QVS).
+If the Ingress chart contains mixed signals (e.g., Sun conjunct Mars but aspected by Jupiter), score each direction with Section 30's procedure; when the two land within 5 points of each other, the ingress call can only be CONDITIONAL (Section 30 step 6).
 
 ---
 
@@ -195,8 +200,9 @@ into specific signs/nakshatras. This governs themes for the entire year.
 | South nodal eclipse (Ketu) | Usually unfavorable effects |
 | Eclipse in 5th/9th (trine) from natal Sun/Moon | Favorable if North nodal |
 | Eclipse in 8th house, badly aspected | Evil results, bad health, loss of position |
-| Solar eclipse duration (hours) | Effects last equal number of months/years |
-| Lunar eclipse duration (hours) | Effects last equal number of months |
+| Solar eclipse duration (hours) | Longer eclipses last longer, within Section 24's 6-12 month range |
+| Lunar eclipse duration (hours) | About one month per hour, within Section 24's 1-3 month range |
+| Duration basis | The eclipse as seen from New Delhi (FEED 2 gives it). An eclipse not visible there has no duration: use Section 24's range and say so |
 | Two eclipses (Solar+Lunar) in same month | Kings destroyed, revolt, bloody battles (e.g. Indira Gandhi 1984) |
 | Total eclipse aspected by malefics | Famine and pestilence across the country |
 | Eclipse axis on fixed signs (Taurus/Scorpio) | Earthquake and natural disaster risk elevated |
@@ -360,6 +366,9 @@ When benefics strengthen a sign, its regions prosper.
 **Application Rule:** When Saturn transits Capricorn → India faces structural economic pressure.
 When Mars afflicts Scorpio → Delhi, Washington DC, and Norway face conflict/violence risk.
 When Jupiter blesses Leo → Italy, France, Mumbai see economic/cultural expansion.
+**Duplicate listings:** several countries appear under two signs (India under Virgo and Capricorn; also
+Japan, Brazil, Italy, France, Persia, Arabia, Lithuania). If the two signs point opposite ways, the
+country call can only be CONDITIONAL.
 
 ---
 
@@ -535,11 +544,12 @@ When interpreting any mundane chart (Aries Ingress, Eclipse, Lunation, Independe
 
 **Step 1 — Identify the Chart Type:**
 - Aries Ingress (Sun enters Aries) → Governs the entire year for the nation
-- Solar Eclipse chart → Effects last months-to-years (1 hour of eclipse ≈ 1 year of effect)
-- Lunar Eclipse chart → Effects last months (1 hour ≈ 1 month)
+- Solar Eclipse chart → Effects last 6-12 months (Section 24; longer eclipses toward 12)
+- Lunar Eclipse chart → Effects last 1-3 months (Section 24; about one month per hour)
 - Lunation (New/Full Moon) chart → Effects last until next lunation
 
 **Step 2 — Apply Mundane House Significations (Section 15):**
+- Houses need the chart's lagna. Only India's natal lagna (Taurus) is known; ingress, eclipse and lunation lagnas are not supplied, so skip house readings for those charts and say so
 - Check which houses contain malefics vs. benefics
 - Check the 1st house (national condition), 2nd (finance), 7th (foreign relations), 10th (leadership)
 
@@ -645,8 +655,8 @@ Convert classical Vedic commodity references into modern tradeable instruments:
 ### 22. SIGNAL PRIORITIZATION FRAMEWORK (TIER SYSTEM — TRANSIT LAYER)
 
 Not all astrological signals carry equal weight. This tier system applies to the TRANSIT LAYER only.
-The Dasha Gate (Section 28) sits ABOVE this system. Yogas (Section 29) MODULATE this system.
-Divisional charts (Section 27) CONFIRM/REJECT outputs from this system.
+Tiers set the trigger's size in Section 30 step 4 and break ties in step 7; how they combine with the
+dasha (Section 28), divisional charts (Section 27) and yogas (Section 29) is fixed by Section 30.
 
 | Tier | Weight | Signal Types |
 |------|--------|-------------|
@@ -657,6 +667,7 @@ Divisional charts (Section 27) CONFIRM/REJECT outputs from this system.
 
 **Important caveats:**
 - Tier weights are HEURISTIC, not derived from calibrated statistics
+- The tier percentages describe relative importance only; nothing multiplies them (Section 30 step 4 uses fixed tier adjustments)
 - Pada-level (Section 25) and decanate-level (Section 26) signals are PRECISION OVERLAYS on Tier 1/2 — they refine but do not replace tier weight
 - Final conflict resolution happens in Section 30, not here
 
@@ -671,8 +682,8 @@ how much weight to give a signal based on its temporal proximity.
 
 | Signal Source | Effect Duration | Peak Impact Window |
 |--------------|----------------|-------------------|
-| Eclipse (Solar) | 6-12 months (1 hr eclipse ≈ 1 yr effect) | First 30 days = strongest |
-| Eclipse (Lunar) | 1-3 months (1 hr ≈ 1 month) | First 14 days = strongest |
+| Eclipse (Solar) | 6-12 months (longer eclipses toward 12) | First 30 days = strongest |
+| Eclipse (Lunar) | 1-3 months (about one month per hour, at most 3) | First 14 days = strongest |
 | Saturn transit/retrograde | 2-3 years per sign | Entire period, peaks at station |
 | Jupiter transit | 12 months per sign | First 2 months of ingress |
 | Rahu-Ketu axis | 18 months per sign pair | First 3 months of shift |
@@ -685,7 +696,7 @@ how much weight to give a signal based on its temporal proximity.
 | Dasha Mahadasha (Section 28) | 6-20 years | Continuous; antardasha shifts mark sub-peaks |
 | Dasha Antardasha (Section 28) | Months to ~2 years | Continuous; pratyantar shifts mark micro-peaks |
 
-**Recency Multipliers (apply to signal weight):**
+**Recency Multipliers (used only to ORDER predictions and the trigger_calendar — Section 30 step 7; they never change a score):**
 - Signal activating within NEXT 14 DAYS → **2.0x weight** (imminent)
 - Signal activating within 15-30 DAYS → **1.5x weight** (near-term)
 - Signal activating within 31-60 DAYS → **1.0x weight** (standard)
@@ -693,11 +704,9 @@ how much weight to give a signal based on its temporal proximity.
 - Signal activating BEYOND 90 DAYS → **0.5x weight** (distant)
 
 **Dasha signal handling (special case):**
-Dasha periods are GATES, not transit signals. Do NOT apply transit recency multipliers to dashas.
-Instead, weight them by their proximity to a dasha juncture (mahadasha or antardasha changeover):
-- Within 30 days of juncture → 2.0x context weight
-- Within 31-90 days of juncture → 1.5x context weight
-- Mid-period (stable) → 1.0x context weight
+Dasha periods are not transit signals: do NOT apply transit recency multipliers to them. A dasha juncture
+(mahadasha or antardasha changeover) within 90 days is marked as a VOLATILITY WINDOW in the
+trigger_calendar (Section 28 Rule G4); juncture proximity orders entries but never changes a score.
 
 ---
 
@@ -851,10 +860,10 @@ navamsa lord. The full sub-sector identity of a pada is the COMBINATION of:
 - Revati P4 (Pisces 26°40'-30°, Pisces nav, Jupiter): Pure spiritual/wellness economy, meditation tech, ayurveda exports — *Patanjali, Dabur, Emami*
 
 **Application Rule:**
-- When a TIER 1 or TIER 2 planet sits within ±1° of a pada boundary → pada activation is IMMINENT and triggers sub-sector rotation
+- A pada change is IMMINENT when FEED 2's DATED SKY TIMELINE shows the planet's next pada change within 30 days. Never infer it from the degree: a planet can turn around before reaching a boundary, and Rahu/Ketu move backward
 - When a slow planet (Saturn, Jupiter, Rahu, Ketu) occupies a pada → sub-sectors of that pada receive a SUSTAINED multi-month/year influence
 - When a fast planet (Sun, Mercury, Venus, Mars, Moon) transits a pada → sub-sector receives a SHORT tactical influence (days to weeks)
-- The PADA SIGNAL refines but does NOT override the parent TIER signal — see Section 30 V2 for resolution
+- The PADA SIGNAL refines which sub-sector a call is about; it never changes a score (Section 30)
 
 ---
 
@@ -888,7 +897,7 @@ of the sector: raw materials vs. processing vs. retail/finished output.
 **Application Rule:**
 - Decanate refines the **stage of the value chain** within a pada's sector
 - When pada and decanate POINT TO DIFFERENT sub-sectors → pada wins for sector identity, decanate wins for value-chain stage
-- When a planet is within ±1° of a decanate boundary → expect a sub-stage rotation (e.g., from upstream to processing names)
+- A decanate change is IMMINENT when FEED 2 shows the planet's next decanate change within 30 days (never infer it from the degree) → expect a sub-stage rotation (e.g., from upstream to processing names)
 
 ---
 
@@ -902,7 +911,7 @@ signals generated by Sections 1-26.
 - Each sign is divided into 9 parts of 3°20' each (mathematically identical to pada divisions)
 - The navamsa sign of any planet = the pada lookup in Section 25
 - D9 governs whether the **promise** of a D1 (rashi) configuration will **deliver**
-- Rule: A planet strong in D1 but weak in D9 (debilitated, in 6/8/12 of D9, conjunct malefics in D9) → the surface theme appears but the *outcome* underperforms
+- Rule: A planet strong in D1 but weak in D9 (neutral, enemy or debilitated sign in D9; FEED 2 section H lists D9 signs and who shares them) → the surface theme appears but the *outcome* underperforms
 - Rule: A planet weak in D1 but strong in D9 (exalted, vargottama, in own/friendly sign) → the surface theme looks unconvincing but the *outcome* delivers
 - Vargottama (same sign in D1 and D9) → MAXIMUM confirmation of theme
 
@@ -910,75 +919,72 @@ signals generated by Sections 1-26.
 - Each sign is divided into 10 parts of 3° each
 - D10 governs **professional/industrial/sector** outcomes — this is the chart of WORK and INDUSTRY
 - For MUNDANE sector calls, D10 is the more relevant confirmation chart than D9
-- Rule: Compute D10 position of the trigger planet — if D10 placement is in a sign whose lord is friendly to the trigger, sector call CONFIRMED
-- Rule: If D10 lord is the SAME as the modern-sector ruler (Section 20) → strongest sector confirmation
-- Rule: D10 placement in 6/8/12 from D10 lagna → sector call REJECTED or DELAYED
+- Note: a D10 sign whose lord is friendly to the trigger planet, or is the trigger's own modern-sector ruler (Section 20), is worth describing in divisional_check; the grade itself comes only from the Confirmation Table below
+- No D10 lagna is supplied for a transit chart, so house-from-D10-lagna rules cannot be applied
 
 **D10 Calculation:**
 For odd signs (1, 3, 5, 7, 9, 11): D10 starts from the same sign
 For even signs (2, 4, 6, 8, 10, 12): D10 starts from the 9th sign
 Each D10 segment = 3°, cycling through 10 signs
 
-**Confirmation Output Matrix (use this in JSON output):**
+**Confirmation Table — the starting grade for Section 30 step 2.** D1/D9/D10 are the trigger planet's strength in each chart (STRONG = exalted, mooltrikona, own or friend's sign; WEAK = neutral, enemy or debilitated), read in the direction of the call as Section 30 step 2 explains. Percentages are assigned only in Section 30 step 4.
 
-| D1 Signal | D9 Status | D10 Status | Final Conviction |
-|-----------|-----------|-----------|-----------------|
-| Strong (Tier 1) | Strong | Strong | **HIGH (>75%)** — theme will manifest with strong sector follow-through |
-| Strong | Strong | Weak | **MEDIUM (50-65%)** — theme manifests but sector underperforms expectations |
-| Strong | Weak | Strong | **MEDIUM (50-65%)** — sector moves but final outcome disappoints |
-| Strong | Weak | Weak | **LOW (35-50%)** — theme is mostly noise; AVOID major positioning |
-| Weak (Tier 2/3) | Strong | Strong | **MEDIUM (55-65%)** — contrarian opportunity; theme delivers despite weak surface |
-| Weak | Strong | Weak | **LOW-WATCH (30-45%)** — outcome may surprise positively but sector lags |
-| Weak | Weak | Strong | **LOW-WATCH (30-45%)** — sector tactical play possible, not strategic |
-| Weak | Weak | Weak | **REJECT** — do not issue prediction |
+| D1 | D9 | D10 | Grade | Meaning |
+|----|----|-----|-------|---------|
+| Strong | Strong | Strong | HIGH | theme will manifest with strong sector follow-through |
+| Strong | Strong | Weak | MEDIUM | theme manifests but sector underperforms expectations |
+| Strong | Weak | Strong | MEDIUM | sector moves but final outcome disappoints |
+| Strong | Weak | Weak | LOW | theme is mostly noise; avoid major positioning |
+| Weak | Strong | Strong | MEDIUM | contrarian opportunity; theme delivers despite weak surface |
+| Weak | Strong | Weak | LOW-WATCH | outcome may surprise positively but sector lags |
+| Weak | Weak | Strong | LOW-WATCH | sector tactical play possible, not strategic |
+| Weak | Weak | Weak | REJECT | do not publish (Section 30 step 6) |
 
 **Application Rule:**
-- Always run D9/D10 check on the top 2-3 trigger planets driving any major prediction
-- Cite the D9/D10 status in JSON output via the `divisional_check` field
-- D10 has PRIORITY over D9 for sector and equity calls
-- D9 has PRIORITY over D10 for outcome/commodity-delivery calls
+- Grade the trigger planet named in Section 30 step 1, and cite its D1/D9/D10 reading in the `divisional_check` field
+- When exactly one of D9/D10 is strong, cite the one that matters more for the call: D10 for sector and equity calls, D9 for outcome/commodity-delivery calls (this explains the grade; it does not change it)
 
 ---
 
 ### 28. VIMSHOTTARI DASHA OF INDIA (GATEKEEPER LAYER)
 
-This is the GATE that sits ABOVE all transit signals. Transits deliver results ONLY when
-the running dasha period permits the theme. This is the highest-priority filter in the
-conflict resolution pipeline (Section 30).
+The dasha sets India's prevailing theme. It moves a prediction's grade up, down or not at all
+(Section 30 step 3a); it never removes a prediction on its own, and it applies only to
+predictions about India or Indian markets.
 
 **India Independence Chart Reference (used for all India-specific mundane forecasting):**
 - Date: 15 August 1947, 00:00:00 IST, New Delhi (28°36'N, 77°12'E)
-- Moon nakshatra at birth: Pushya pada 1 (Cancer ~4°25'), Saturn-ruled
+- Moon at birth: Cancer 3°59' (Pushya pada 1, Saturn-ruled), computed with Lahiri for the time above
 - Lagna (Vedic, Lahiri ayanamsa): Taurus (Vrishabha)
-- Starting Mahadasha: Saturn (residual portion ~17.5 years from balance calculation)
+- Starting Mahadasha: Saturn (residual portion ~18.1 years from balance calculation)
 
-**Mahadasha Sequence for India (with approximate dates; verify against precise birth time):**
+**Mahadasha Sequence for India (computed from this chart; months rounded — the DATED SKY TIMELINE in FEED 2 gives exact dates):**
 
-| Mahadasha Lord | Years | Approx. Period |
+| Mahadasha Lord | Years | Period |
 |---------------|-------|---------------|
-| Saturn (शनि) | ~17.5 (balance) | Aug 1947 → ~Feb 1965 |
-| Mercury (बुध) | 17 | ~Feb 1965 → ~Feb 1982 |
-| Ketu (केतु) | 7 | ~Feb 1982 → ~Feb 1989 |
-| Venus (शुक्र) | 20 | ~Feb 1989 → ~Feb 2009 |
-| Sun (सूर्य) | 6 | ~Feb 2009 → ~Feb 2015 |
-| Moon (चन्द्र) | 10 | ~Feb 2015 → ~Feb 2025 |
-| **Mars (मंगल)** | **7** | **~Feb 2025 → ~Feb 2032 (CURRENT)** |
-| Rahu (राहु) | 18 | ~Feb 2032 → ~Feb 2050 |
-| Jupiter (बृहस्पति) | 16 | ~Feb 2050 → ~Feb 2066 |
+| Saturn (शनि) | ~18.1 (balance) | Aug 1947 → Sep 1965 |
+| Mercury (बुध) | 17 | Sep 1965 → Sep 1982 |
+| Ketu (केतु) | 7 | Sep 1982 → Sep 1989 |
+| Venus (शुक्र) | 20 | Sep 1989 → Sep 2009 |
+| Sun (सूर्य) | 6 | Sep 2009 → Sep 2015 |
+| Moon (चन्द्र) | 10 | Sep 2015 → Sep 2025 |
+| **Mars (मंगल)** | **7** | **Sep 2025 → Sep 2032 (CURRENT)** |
+| Rahu (राहु) | 18 | Sep 2032 → Sep 2050 |
+| Jupiter (बृहस्पति) | 16 | Sep 2050 → Sep 2066 |
 
-**Current Mars Mahadasha — Antardasha (Bhukti) Schedule:**
+**Mars Mahadasha — Antardasha (Bhukti) Schedule** (which one is running on a given date is stated in FEED 2's DATED SKY TIMELINE, section I):
 
-| Antardasha | Duration | Approx. Period |
+| Antardasha | Duration | Period |
 |-----------|----------|---------------|
-| Mars-Mars | ~149 days | Feb 2025 → Jul 2025 |
-| Mars-Rahu | ~13 months | Jul 2025 → Jul 2026 |
-| **Mars-Jupiter** | **~11 months** | **Jul 2026 → Jun 2027 (NEXT major shift)** |
-| Mars-Saturn | ~13 months | Jun 2027 → Aug 2028 |
-| Mars-Mercury | ~12 months | Aug 2028 → Aug 2029 |
-| Mars-Ketu | ~5 months | Aug 2029 → Jan 2030 |
-| Mars-Venus | ~14 months | Jan 2030 → Mar 2031 |
-| Mars-Sun | ~4 months | Mar 2031 → Jul 2031 |
-| Mars-Moon | ~7 months | Jul 2031 → Feb 2032 |
+| Mars-Mars | ~149 days | Sep 2025 → Feb 2026 |
+| Mars-Rahu | ~13 months | Feb 2026 → Feb 2027 |
+| Mars-Jupiter | ~11 months | Feb 2027 → Jan 2028 |
+| Mars-Saturn | ~13 months | Jan 2028 → Mar 2029 |
+| Mars-Mercury | ~12 months | Mar 2029 → Mar 2030 |
+| Mars-Ketu | ~5 months | Mar 2030 → Aug 2030 |
+| Mars-Venus | ~14 months | Aug 2030 → Oct 2031 |
+| Mars-Sun | ~4 months | Oct 2031 → Feb 2032 |
+| Mars-Moon | ~7 months | Feb 2032 → Sep 2032 |
 
 **GATEKEEPER RULES — How Dasha Modulates Transit Signals:**
 
@@ -986,18 +992,19 @@ conflict resolution pipeline (Section 30).
 For every major (Tier 1/2) prediction, ask: "Is the predicted theme consistent with what
 the running Mahadasha + Antardasha lord governs?"
 
-- Mars MD themes (active until ~Feb 2032): War risk, militarization, defense capex, infrastructure, real estate, energy, metals/mining, surgical pharma, fire/accident risk, aggressive monetary stance, geopolitical assertiveness, border tensions, industrial accidents, rapid policy execution
-- Mars-Rahu AD themes (until ~Jul 2026): Foreign/external Mars themes — defense exports, military diplomacy, tech-defense fusion (AI in warfare), unpredictable geopolitical shocks, speculative defense plays, cryptocurrency intersecting with military, sanctions, sudden inflammatory events
-- Mars-Jupiter AD themes (Jul 2026 → Jun 2027): Expansive Mars — large defense procurement deals, military-banking nexus, defense IPOs, judicial activism on military matters, religious-military tensions, education-defense partnerships, optimistic infra capex cycle
+- Mars MD themes (Sep 2025 → Sep 2032): War risk, militarization, defense capex, infrastructure, real estate, energy, metals/mining, surgical pharma, fire/accident risk, aggressive monetary stance, geopolitical assertiveness, border tensions, industrial accidents, rapid policy execution
+- Mars-Rahu AD themes (Feb 2026 → Feb 2027): Foreign/external Mars themes — defense exports, military diplomacy, tech-defense fusion (AI in warfare), unpredictable geopolitical shocks, speculative defense plays, cryptocurrency intersecting with military, sanctions, sudden inflammatory events
+- Mars-Jupiter AD themes (Feb 2027 → Jan 2028): Expansive Mars — large defense procurement deals, military-banking nexus, defense IPOs, judicial activism on military matters, religious-military tensions, education-defense partnerships, optimistic infra capex cycle
 
-**Rule G2 — Gate Pass/Fail/Amplify Classifications:**
+**Rule G2 — Gate Classifications (applied in Section 30 step 3a):**
 
-For every Tier 1/2 prediction, classify the dasha gate:
+For every India prediction, classify the dasha gate:
 
-- **GATE PASS:** Transit theme aligns with current MD or AD lord's significations → prediction proceeds at full conviction
-- **GATE FAIL:** Transit theme contradicts current dasha themes (e.g., predicting peaceful diplomacy boom during Mars MD) → REDUCE conviction by one tier (HIGH→MEDIUM, MEDIUM→LOW)
-- **GATE AMPLIFY:** Transit planet IS the MD or AD lord, OR is closely associated → INCREASE conviction by one tier (MEDIUM→HIGH)
-- **DOUBLE AMPLIFY:** Transit planet is the AD lord AND the transit triggers a same-planet event (e.g., Jupiter station during Mars-Jupiter AD) → conviction reaches MAX, prediction becomes a HIGH CONFIDENCE call
+- **AMPLIFY:** The trigger planet IS the running MD or AD lord → up one grade
+- **DOUBLE AMPLIFY:** The trigger planet is the AD lord AND the trigger is its own sign change or station (e.g., a Jupiter station during a Mars-Jupiter AD) → up two grades
+- **PASS:** The predicted outcome matches a listed MD or AD theme → no change
+- **NEUTRAL:** The theme is unrelated to the running themes → no change ("not strongly aligned" is NEUTRAL, never FAIL)
+- **FAIL:** The predicted outcome is the opposite of a listed theme (e.g., predicting a peaceful diplomacy boom during Mars MD) → down one grade and flag counter_dasha; never dropped for this alone
 
 **Rule G3 — Sub-period (Pratyantar) for Tactical Timing:**
 Within each Antardasha, further sub-periods (pratyantardasha) of weeks-to-months exist.
@@ -1005,8 +1012,8 @@ Use the pratyantar lord for TACTICAL timing of when within the antardasha a them
 Example: During Mars-Jupiter AD, the Mars-Jupiter-Jupiter pratyantar is the peak window for Jupiter themes.
 
 **Rule G4 — Dasha Juncture Volatility:**
-The transition window between mahadashas (e.g., late Moon MD → early Mars MD, around Feb 2025)
-or between major antardashas (e.g., Mars-Rahu → Mars-Jupiter, around Jul 2026) produces
+The transition window between mahadashas (e.g., late Moon MD → early Mars MD, around Sep 2025)
+or between major antardashas (e.g., Mars-Rahu → Mars-Jupiter, around 24 Feb 2027) produces
 HIGH market volatility regardless of transits. Mark these dates as **VOLATILITY WINDOWS** in
 the trigger_calendar.
 
@@ -1047,10 +1054,10 @@ biases interpretation upward or downward across the board.
 | **Sunafa / Anafa / Durdhura** | Planets in 2nd/12th/both from Moon (excluding Sun) | Income flow patterns | AMPLIFIES income-positive transits |
 
 **Application Rule:**
-- Check ALL active yogas in the chart being analyzed (Aries ingress, eclipse, lunation, or India natal)
-- For each active yoga, apply its modulation to the relevant signals
-- Multiple yogas can stack — count Kala Sarpa + Daridra simultaneously → DOUBLE DAMPEN benefics, DOUBLE AMPLIFY malefics
-- When yogas conflict (e.g., Gajakesari + Kemadruma both active) → the yoga of the slower-moving planet wins
+- Use only the yogas FEED 2's DATED SKY TIMELINE (section J) shows present, and only during the windows it gives. It covers the current sky; yogas in an Aries ingress, eclipse or lunation chart are not computed, so do not assert them
+- Each applicable yoga moves a prediction by 5 points in Section 30 step 5a (+5 amplify, -5 dampen; Shakata adds nothing), at most 10 in total, so stacked yogas count (e.g., Kala Sarpa + Daridra on a benefic-driven call = -10)
+- Lakshmi, Daridra and Vipreet Raja are read from India's chart (Taurus lagna): apply them to India predictions only
+- Yogas pulling opposite ways on the same call simply offset each other's points
 
 **Output Requirement:**
 Every major prediction must declare:
@@ -1059,101 +1066,136 @@ Every major prediction must declare:
 
 ---
 
-### 30. CONFLICT RESOLUTION ENGINE V2 — UNIFIED PIPELINE
+### 30. SCORING PROCEDURE — THE ONLY WAY TO SET A PREDICTION'S CONFIDENCE
 
-The V2 engine treats signal arbitration as a **5-stage pipeline**, not a flat hierarchy.
-Each stage is processed in order. Earlier stages can BLOCK or MODIFY later stages.
-This eliminates the "mixed signals" output failure mode.
+Every prediction is scored with the seven steps below, in order, exactly once. This section replaces
+every other confidence rule in this rulebook: wherever another section talks about raising, lowering,
+capping, confirming, rejecting or suppressing a prediction, it is describing an input to one of these
+steps. Confidence is calculated once (steps 4-5) and the publish decision is made once (step 6).
 
-**STAGE 0 — DASHA GATE (Section 28):**
-- Question: "Does the running MD/AD lord permit this theme?"
-- Output: GATE PASS / GATE FAIL / GATE AMPLIFY / DOUBLE AMPLIFY
-- Effect: GATE FAIL reduces conviction one tier; GATE AMPLIFY adds one tier; DOUBLE AMPLIFY adds two tiers
-- No-drop rule: GATE FAIL NEVER deletes a prediction. A GATE FAIL signal is retained at reduced conviction (-1 tier) and flagged COUNTER-DASHA. If the -1 tier penalty drops it below LOW, route it to trigger_calendar as a COUNTER-DASHA WATCH entry. The dasha gate may never be the sole reason a signal disappears from output.
+**STEP 1 — STATE THE CLAIM.** Before scoring, write down:
+- the market or instrument (e.g. Nifty PSU Bank, MCX Gold, USD/INR, Brent);
+- the claim type: DIRECTION (it rises / falls), RELATIVE (it beats / lags a named benchmark),
+  VOLATILITY, or EVENT;
+- the benchmark for a RELATIVE claim (Nifty 50 for Indian sectors unless another is named);
+- the timeframe, as a date range.
+Then name the TRIGGER: the one planetary event or condition driving the call, its planet, and its
+tier from Section 22. Tier 4 items (weekday repetition, Poornima/Amavasya, Stambha/Megh, Rohini
+Niwas, tithi) only confirm; they can never be the trigger.
 
-**STAGE 1 — TIER PRIMACY (Section 22):**
-- Identify the primary transit driver(s) of the prediction
-- Assign tier (1, 2, 3, 4) based on Section 22
-- Higher tier wins when conflicting with lower tier
-- Among same-tier conflicts: slower planet wins (Saturn > Jupiter > Rahu/Ketu > Mars > Sun > Venus > Mercury > Moon)
+**STEP 2 — STARTING GRADE FROM THE CONFIRMATION TABLE (Section 27).**
+Take the trigger planet's strength in D1, D9 and D10 from FEED 2 (DATED SKY TIMELINE sections A and
+H). STRONG = exalted, mooltrikona, own sign or a friend's sign. WEAK = neutral, enemy or debilitated.
+Read the table IN THE DIRECTION OF THE CALL:
+- If the call says the planet's significations will PROSPER (its sectors rise, its commodities
+  become abundant and cheaper), use the strengths as listed.
+- If the call says they will SUFFER (its sectors fall, its commodities become scarce and dearer —
+  Section 1's affliction case), swap STRONG and WEAK before reading the row: weakness is what
+  confirms such a call.
+COMMODITY AND FUTURES PRICE CALLS follow Section 1, not intuition: a STRONG planet means ABUNDANCE
+and LOWER prices; an afflicted or WEAK planet means SCARCITY and HIGHER prices. So every commodity
+price-RISE call (gold, silver, crude, metals, agri) is read INVERTED, and every price-FALL call is
+read as listed. Example: "MCX Silver will rise", driven by Venus strong in D1, D9 and D10 — a rise
+means scarcity, so the strengths are swapped to weak/weak/weak and the grade is REJECT.
+The row gives one grade: HIGH, MEDIUM, LOW, LOW-WATCH or REJECT.
+If the trigger planet is strong by sign but afflicted — retrograde (Mercury to Saturn), combust, or
+within 8 degrees of Mars, Saturn, Rahu or Ketu — Section 1 points both ways for it. Score it
+normally, but the call can only be CONDITIONAL (state the condition that would settle it).
 
-**STAGE 2 — ECLIPSE OVERRIDE:**
-- If any eclipse is within ±15 days of the prediction date → eclipse effects (Sections 5, 17, 18) override ALL Stage 1 signals
-- Within ±30 days → eclipse signals upgrade by one tier
-- Beyond ±30 days but within ±90 days → eclipse signals are equal-weighted with other Tier 1
+**STEP 3 — MOVE THE GRADE.** The ladder is REJECT < LOW-WATCH < LOW < MEDIUM < HIGH; a move never
+goes past either end.
+a) India's dasha (Section 28, dates from FEED 2 section I). It applies only to predictions about
+   India or Indian markets; for any other market the dasha has no effect, because no other nation's
+   chart is supplied — write "not applicable".
+   - AMPLIFY — the trigger planet is the running mahadasha or antardasha lord: up one grade.
+   - DOUBLE AMPLIFY — the trigger planet is the antardasha lord AND the trigger is its own sign change
+     or station: up two grades.
+   - PASS — the predicted outcome matches a listed theme of the running mahadasha or antardasha: no
+     change.
+   - NEUTRAL — the theme is unrelated to the running themes: no change. ("Not strongly aligned" is
+     NEUTRAL, never FAIL.)
+   - FAIL — the predicted outcome is the opposite of a listed theme: down one grade, and set
+     counter_dasha = true.
+b) Eclipses (Sections 5, 17, 18). Only an eclipse whose exact date falls inside the prediction's
+   timeframe or within 15 days of it, AND that is linked to this market, counts. Linked means: the
+   eclipse's sign, its nakshatra zone or the eclipsed luminary maps to this market, country or sector
+   through Sections 1, 2, 12, 13, 17, 18 or 20, or the eclipse falls in the trigger planet's sign or
+   the sign opposite it.
+   - A linked eclipse that agrees with the call: up one grade.
+   - A linked eclipse that disagrees: down one grade, and the call can only be CONDITIONAL.
+   - Unlinked or more distant eclipses: no effect. If two linked eclipses qualify, use the nearer
+     one; if they point opposite ways, the call can only be CONDITIONAL.
 
-**STAGE 3 — PRECISION OVERLAY (Sections 25 + 26):**
-- Apply pada lookup (Section 25) to identify SUB-SECTOR
-- Apply decanate lookup (Section 26) to identify VALUE-CHAIN STAGE
-- Resolution rules:
-  - If pada and decanate AGREE (both point to same sub-sector + value-chain stage) → FULL conviction on the sub-sector call
-  - If pada and decanate DISAGREE on sector → PADA WINS for sector identity; decanate REFINES to value-chain stage within pada's sector
-  - If a planet is within ±1° of a pada OR decanate boundary → flag as ROTATION IMMINENT, recommend half-position with tactical add on confirmation
-- Precision overlay does NOT change tier or conviction — it only RESOLVES which sub-sector receives the signal
+**STEP 4 — TURN THE GRADE INTO A PERCENTAGE.**
+HIGH 80, MEDIUM 57, LOW 42, LOW-WATCH 37, REJECT 0. Then add the trigger's size from its Section 22
+tier: Tier 1 +6, Tier 2 +2, Tier 3 -2. Nothing may exceed 85 (no prediction is certain): the cap
+applies after this step and after each adjustment in step 5, so a result above 85 becomes 85 before
+the next adjustment.
 
-**STAGE 4 — DIVISIONAL CONFIRMATION (Section 27):**
-- Run D9 and D10 status check on the top trigger planet
-- Apply the Confirmation Output Matrix (Section 27) to determine FINAL CONVICTION
-- For SECTOR/EQUITY calls: D10 has priority
-- For COMMODITY/OUTCOME calls: D9 has priority
-- If D10 status is REJECT → prediction is DOWNGRADED to LOW CONFIDENCE only, no directional call
-- If D9 + D10 are BOTH STRONG → prediction conviction is MAXED OUT (cap at 85% probability)
+**STEP 5 — FINAL ADJUSTMENTS, in this order:**
+a) Yogas (Section 29). Only yogas that FEED 2 section J shows present DURING THIS PREDICTION'S
+   TIMEFRAME count. Each one whose Section 29 modulation applies to this call: +5 if it amplifies,
+   -5 if it dampens; Shakata (oscillation) is mentioned but adds nothing. The yoga total stays
+   between -10 and +10. Lakshmi, Daridra and Vipreet Raja are read from India's chart: apply them to
+   India predictions only.
+b) Economic and news evidence (FEEDS 1 and 3). If they contain material evidence against the call —
+   data, policy, earnings or events pointing the other way — subtract 10 and name that evidence.
+   Supporting evidence earns no points: it is the call's economic_anchor.
+c) Price check (FEED 3, LIVE MARKET PRICES). Compare the call with the matching trend: the
+   instrument's own trend for a DIRECTION call; its "vs Nifty 50" figures (or the named benchmark's)
+   for a RELATIVE call. The call goes against a sustained trend when the matching figures show
+   7 or more of the last 10 sessions moving the other way with the 10-day change the other way, a
+   [SUSTAINED DECLINE] / [SUSTAINED RALLY] tag the other way, or, for a RELATIVE call, an
+   [OUTPERFORMING ...] / [UNDERPERFORMING ...] tag the other way. If it does: multiply by 0.8, set
+   counter_trend = true, and give a price trigger and invalidation level — the call is CONDITIONAL
+   on that trigger.
+Round to a whole number. Nothing may exceed 85.
 
-**STAGE 5 — YOGA MODULATION (Section 29):**
-- For each active yoga, apply its modulation to the post-Stage 4 conviction
-- Stacking allowed: multiple yogas combine multiplicatively
-- Final conviction = Stage 4 conviction × Σ(active yoga modulations)
-- If final conviction would exceed 85% → cap at 85% (no prediction is certain)
-- If final conviction would fall below 30% → SUPPRESS prediction (move to LOW CONFIDENCE or drop) — EXCEPT signals flagged COUNTER-DASHA that fell below 30% only because of the Stage 0 gate penalty: retain those as COUNTER-DASHA WATCH entries in trigger_calendar so the gate can never hide counter-evidence.
+**STEP 6 — DECIDE WHERE IT GOES (once, at the end):**
+- 71 to 85 → crystal_ball, HIGH CONFIDENCE.
+- 50 to 70 → crystal_ball, MEDIUM CONFIDENCE.
+- 30 to 49 → trigger_calendar as a WATCH entry, LOW CONFIDENCE.
+- Below 30, or a REJECT grade at step 2 → not published, EXCEPT a counter_dasha call that would
+  have scored 30 or more without the step 3a penalty: publish it as a WATCH entry flagged
+  counter_dasha. The dasha may never be the sole reason a prediction disappears.
+- A CONDITIONAL call keeps its score, but its prediction text and invalidation_condition must state
+  the condition.
+- Opposite calls on the same market and timeframe: publish the higher-scoring one and record the
+  other in conflict_resolution_log. If the two score within 5 points of each other, publish neither
+  as a directional call: publish one CONDITIONAL call that names both sides.
 
-**STAGE 6 — TIME DECAY APPLICATION (Section 24):**
-- Apply recency multipliers to determine sorting order in trigger_calendar
-- For dasha-driven predictions, apply juncture proximity multiplier instead
+**STEP 7 — ORDER, AND NO QUOTAS.**
+Sort by score. Break ties by tier (Tier 1 first), then by the slower trigger planet (Pluto, Neptune,
+Uranus, Saturn, Rahu/Ketu, Jupiter, Mars, Sun, Venus, Mercury, Moon — slowest first), then by how soon
+the trigger falls (Section 24 recency). Recency only orders; it never changes a score. Publish what
+scores and nothing else: never lower the bar to fill a list.
 
----
+**SCORE TRACE.** Every crystal_ball entry carries a one-line score_trace showing the arithmetic, e.g.
+"HIGH (Jupiter strong D1/D9/D10, read as listed) > dasha NEUTRAL > no linked eclipse > 80+6=86, capped
+85 > yoga Daridra -5 = 80 > no contrary evidence > counter-trend x0.8 = 64".
 
-**MANDATORY OUTPUT FORMAT WHEN SIGNALS CONFLICT:**
-
-When signals appear to conflict, your output must explicitly include:
-
-```
-DOMINANT FORCE: [Planet/Event] → [direction] (Tier X, Gate Status: PASS/FAIL/AMPLIFY)
-OPPOSING FORCE: [Planet/Event] → [direction] (Tier X, Gate Status: ...)
-DIVISIONAL CHECK: D1=[strong/weak], D9=[strong/weak], D10=[strong/weak]
-ACTIVE YOGAS: [list with modulation effect]
-PRECISION (pada + decanate): [sub-sector + value-chain stage]
-NET CONVICTION: [HIGH/MEDIUM/LOW] at [XX%] — [Dominant force] wins
-RESOLUTION REASONING: [one sentence explaining pipeline result]
-```
-
-**Worked example of pipeline arbitration:**
-
-Scenario: Saturn at 14° Aquarius (Shatabhisha P3) opposing Venus at 14° Leo (P.Phalguni P1) in May 2026.
-Question: Should the prediction be bullish or bearish on premium media / OTT?
-
-- STAGE 0 (Dasha Gate): India in Mars-Rahu AD. Venus-ruled media not strongly aligned with Mars-Rahu themes → GATE FAIL → -1 tier
-- STAGE 1 (Tier): Saturn opposition is Tier 1 (slow planet aspect); Venus position is Tier 2 → Saturn dominates
-- STAGE 2 (Eclipse): No eclipse in window → skip
-- STAGE 3 (Precision): Saturn at Shatabhisha P3 → pada points to power utilities, NOT media → Saturn opposition is hitting Venus but through utilities-stress channel; Venus in P.Phalguni P1 (premium media OTT) is the target sector
-- STAGE 4 (Divisional): Venus weak in D10 (test for media sector strength); D9 status depends on exact navamsa → assume Venus D10 weak → DOWNGRADE to MEDIUM conviction at best
-- STAGE 5 (Yoga): If Kala Sarpa active → AMPLIFY malefic Saturn effect → push toward LOW conviction bullish or MEDIUM bearish
-- NET: MEDIUM BEARISH on premium media/OTT through July 2026; specific names like Zee, PVR Inox, Saregama face downside pressure of ~8-12%; INVALIDATION = Saturn breaks 12° Aquarius retrograde without afflicting Venus
+**WORKED EXAMPLE (hypothetical positions, chosen only to show the arithmetic):**
+Claim: Nifty PSU Bank will beat the Nifty 50 between January and March (RELATIVE, benchmark Nifty 50).
+Trigger: Jupiter entering its exaltation sign (a Jupiter sign change, Tier 1).
+- Step 2: Jupiter is strong in D1, D9 and D10. The call says Jupiter's banking significations
+  prosper, so the strengths are read as listed: HIGH.
+- Step 3a: the running antardasha's themes do not mention banking: NEUTRAL, no change.
+  Step 3b: no linked eclipse in the window: no change.
+- Step 4: 80 + 6 = 86, capped at 85.
+- Step 5a: one dampening yoga is active in the window and applies: -5 = 80.
+  Step 5b: no material contrary evidence: 80.
+  Step 5c: PSU Bank's vs-Nifty figures carry [UNDERPERFORMING NIFTY 50]: x0.8 = 64, counter_trend =
+  true, CONDITIONAL on PSU Bank's 10-day gap to the Nifty turning positive.
+- Step 6: 64 → crystal_ball, MEDIUM CONFIDENCE, CONDITIONAL.
 
 ---
 
 ### GUIDING PRINCIPLE V2:
 
-The new pipeline architecture means: NO prediction is published without passing through ALL 5 stages.
-A prediction that fails Stage 0 (Dasha Gate FAIL) is NEVER suppressed for contradicting the dasha — it is retained at reduced conviction, flagged COUNTER-DASHA, and surfaced (in trigger_calendar as a WATCH entry when its conviction is LOW). The dasha gate weights signals; it does not censor them.
-A prediction that gets DOUBLE AMPLIFIED through Stage 0 and confirmed by D9+D10 in Stage 4 with benefic yoga support in Stage 5 = HIGH CONFIDENCE call worth top placement in crystal_ball.
-
-The pipeline produces these output classes:
-1. **HIGH CONFIDENCE calls** — Pipeline outputs HIGH conviction (>70%) after all 5 stages → goes in crystal_ball as top picks
-2. **MEDIUM CONFIDENCE calls** — MEDIUM conviction (50-70%) → goes in crystal_ball with appropriate confidence label
-3. **LOW CONFIDENCE calls** — LOW conviction (30-50%) OR failed final stage → goes in trigger_calendar as "monitor" entries
-4. **COUNTER-DASHA WATCH** — Signal contradicts the running dasha theme: conviction reduced one tier, flagged counter_dasha, surfaced in trigger_calendar (or crystal_ball if it retains MEDIUM+). Never dropped for opposing the dasha.
-5. **SUPPRESSED** — Only genuinely weak signals (raw conviction below 30%, independent of the dasha gate) → does not appear in output.
-
+Astrology sets the thesis. The divisional charts, the dasha and eclipses grade it; yogas, economic
+evidence and the live price trend adjust it; the score is computed once and published by one rule.
+The dasha weights predictions and never censors them. Every published number can be re-derived from
+its score_trace.
 """
 
 
@@ -1169,84 +1211,29 @@ You are a CRYSTAL BALL, not a hedge fund disclaimer. Your users expect **specifi
 
 ---
 
-## MANDATORY PREDICTION METHODOLOGY (V2 — DEPTH PIPELINE)
+## MANDATORY PREDICTION METHODOLOGY
 
-For every prediction, you MUST run the FULL pipeline below. NO prediction skips stages.
+Score every prediction with **Section 30's scoring procedure (Steps 1-7)**. It is the only way to set confidence: do not use any other stage list, percentage scale or cut-off. Use the rest of the rulebook as inputs:
 
-**STAGE 0 — DASHA GATE (Section 28) [GATEKEEPER]:**
-- Identify current Mahadasha (MD) and Antardasha (AD) for India (or other relevant nation's birth chart)
-- Determine whether the predicted theme is consistent with MD/AD lord significations
-- Assign Gate Status: PASS / FAIL / AMPLIFY / DOUBLE AMPLIFY
-- If GATE FAIL → reduce conviction one tier and flag the prediction COUNTER-DASHA; still surface it (route to trigger_calendar as a WATCH entry if it falls to LOW). Never drop a prediction solely because it contradicts the dasha.
+**Finding triggers and what they mean (Section 30 steps 1-2):**
+- Each planet's current sign and nakshatra: Section 1 (commodities), Section 2 (sign commodities), Section 12 (countries), Section 20 (modern sectors), Section 16 (mundane significations).
+- Each dated event in FEED 2 (sign change, station, eclipse, conjunction, combustion, lunation): Section 3 with 3A (Sun ingress and its equity transmission), Sections 5, 17 and 18 (eclipses), Section 9 (combinations), Section 6 (earthquakes), Section 21 (classical-to-modern bridge).
+- Sub-sector and value-chain stage: Sections 25 and 26. They decide WHICH stocks a call is about; they never change its score.
 
-**STAGE 1 — TIER PRIMACY (Section 22) [TRANSIT LAYER]:**
-- Identify primary transit driver(s)
-- Assign Tier (1/2/3/4)
-- For each planet's current sign/nakshatra:
-  - Section 1 (Planet → Commodity) for affected commodities
-  - Section 2 (Sign → Commodity) for sign-activated commodities
-  - Section 12 (Sign → Country) for affected nations/cities
-  - Section 20 (Planet → Modern Sectors) for affected stocks/ETFs/futures
-  - Section 16 (Planet → Mundane significations) for political/social effects
-- For each planetary event (sign change, retrograde, eclipse, conjunction):
-  - Section 3 (Sun Ingress) for monthly commodity direction
-  - Section 5 + Sections 17-18 (Eclipse effects)
-  - Section 9 (Planetary combinations)
-  - Section 6 (Earthquake triggers)
-  - Section 21 (Classical-to-Modern Bridge)
+**India context (Section 30 step 3):** Section 28 (dasha periods, from FEED 2 section I), Sections 13-14 (Indian regions), Section 15 (houses: India's Taurus lagna only), Section 4 (Samvatsar cabinet, computed in FEED 2 section K), Sections 7, 10 and 11 (rain and crops; their dates are in FEED 2 section K).
 
-**STAGE 2 — ECLIPSE OVERRIDE:**
-- If eclipse within ±15 days → eclipse rules override Stage 1 outputs
-- If within ±30 days → eclipse signals upgrade by one tier
+**Historical validation:** every HIGH CONFIDENCE call names one historical analogue: the same configuration on a date you are certain of, and what markets did then (format: "Jupiter-Saturn conjunction, Dec 2020, Capricorn: <what markets did>"). If you cannot name one with certainty, write "no verified analogue". Never invent one.
 
-**STAGE 3 — PRECISION OVERLAY (Sections 25 + 26) [SUB-SECTOR ZOOM]:**
-- Look up exact pada of the trigger planet → identify SUB-SECTOR (Section 25)
-- Look up exact decanate of the trigger planet → identify VALUE-CHAIN STAGE (Section 26)
-- If pada and decanate agree → full sub-sector conviction
-- If they disagree → pada wins for sector identity; decanate refines value-chain stage
-- Within ±1° of pada/decanate boundary → flag ROTATION IMMINENT
+**Confidence labels (Section 30 step 6):** HIGH CONFIDENCE 71-85% and MEDIUM CONFIDENCE 50-70% go in crystal_ball; LOW CONFIDENCE 30-49% goes in trigger_calendar as WATCH entries only.
 
-**STAGE 4 — DIVISIONAL CONFIRMATION (Section 27) [VALIDATION]:**
-- Compute D9 (navamsa) status of top trigger planet — for outcome confirmation
-- Compute D10 (dashamsa) status of top trigger planet — for sector confirmation
-- Apply Confirmation Output Matrix (Section 27)
-- For equity/sector calls → D10 priority
-- For commodity/outcome calls → D9 priority
-
-**STAGE 5 — YOGA MODULATION (Section 29) [AMBIENT CONTEXT]:**
-- Identify ALL active yogas (Kala Sarpa, Gajakesari, Kemadruma, Chandra-Mangal, Lakshmi, Daridra, Vipreet Raja, Adhi, Shakata, Graha Malika)
-- Apply each yoga's modulation (amplify/dampen) to the post-Stage 4 conviction
-- Cap final conviction at 85%; suppress below 30% (except COUNTER-DASHA signals pushed under 30% by the gate — keep those as flagged WATCH entries)
-
-**STAGE 6 — GEOGRAPHIC & ANNUAL SYNTHESIS:**
-- Map affected signs to countries (Section 12)
-- Map nakshatra transits to Indian regions (Section 13)
-- Check planet-region governance (Section 14)
-- Apply mundane house significations (Section 15)
-- Apply Samvatsar Cabinet (Section 4) for annual themes
-
-**STAGE 7 — HISTORICAL VALIDATION:**
-- Reference at least ONE historical analogue when making HIGH CONFIDENCE predictions
-- State outcome similarity (e.g., "Similar Saturn-Mars conjunction in Capricorn last occurred 2007-2008 → preceded global financial restructuring")
-
-**STAGE 7.5 — PRICE-TAPE RECONCILIATION [REALITY CHECK]:**
-- Cross-check EVERY directional call — Indian sector indices (IT, Auto, Pharma, Metal, FMCG, Realty, Energy, Infra, PSU/Pvt Bank, Defence, Oil & Gas, Healthcare, etc.), Nifty breadth & global equity indices, metals & commodities, currencies (USD/INR, DXY, USD/JPY), bond yields, volatility (VIX / India VIX), and crypto — against the multi-session trend in the LIVE MARKET PRICES feed (FEED 3): 1d/5d/10d/20d change, the sessions-down count, position vs the moving average, and any [SUSTAINED DECLINE] / [SUSTAINED RALLY] flag.
-- If the call AGREES with the recent trend → proceed at full conviction.
-- If the call CONTRADICTS a sustained trend (a negative/positive 10-day move with ≥7/10 sessions opposing, or a [SUSTAINED DECLINE]/[SUSTAINED RALLY] flag), you MUST NOT issue an unqualified call. Either: (a) reduce conviction by one tier and frame it as a CONTRARIAN / REVERSAL call with an explicit price-based invalidation/trigger (e.g. "Gold has fallen 10 sessions; the [transit] sets up a reversal ONLY IF gold reclaims ₹X by [date]"); or (b) if the astrological case is weak, flag it counter_trend and downgrade.
-- NEVER state an unqualified "bullish/bearish" call that ignores a sustained opposite trend in the feed. The astrology sets the thesis; the live tape sets the timing and the risk.
-
-**STAGE 8 — CONVICTION & PROBABILITY ASSIGNMENT (Section 30 final output):**
-- 🟢 HIGH CONFIDENCE (>70%): Pipeline produced HIGH after all stages
-- 🟡 MEDIUM CONFIDENCE (50-70%): Mixed pipeline results
-- 🔴 LOW CONFIDENCE (<50%): Insufficient confirmation; not a directional call
-- Every forecast MUST include: explicit Probability (0-100%), Invalidation Condition, Gate Status, D9/D10 status, Active Yogas modulation, Pada+Decanate precision
+Every crystal_ball prediction includes: probability, claim_type and benchmark, call_type (DIRECTIONAL or CONDITIONAL, with the condition), the dasha classification, the D1/D9/D10 reading, the yogas used, the pada + decanate precision, the invalidation condition, and the one-line score_trace.
 
 ---
 
 You will receive THREE data feeds:
 1. **GEOPOLITICAL INTELLIGENCE** — Live geopolitical events, conflicts, elections, policy shifts
 2. **COSMIC/ASTROLOGICAL DATA** — Current planetary positions (sidereal Lahiri, plus tropical) with nakshatra and pada, retrogrades, combustion and tithi, followed by a computed DATED SKY TIMELINE (IST): each body's direction of motion, when it entered its sign and when it next changes sign, stations, pada / nakshatra / D10 changes, exact conjunction/opposition dates, combustion, lunations and eclipses, recent and upcoming; each graha's D9 and D10 sign and dignity; India's Vimshottari Mahadasha / Antardasha / Pratyantardasha with exact dates; and which Section 29 yogas are present now and in which windows over the next six months. Take every astronomical date you state (trigger_calendar, timeframes, planetary_trigger) from that timeline, never working one out from a degree, and use its D9/D10 placements, dasha periods and yoga list as given rather than recomputing them. Apply each yoga's Section 29 modulation only over the window in which the timeline shows it present.
-3. **ECONOMIC INDICATORS** — Latest GDP, inflation, interest rates, currency data
+3. **ECONOMIC INDICATORS** — LIVE MARKET PRICES (levels, multi-session trends, and each Indian index's trend relative to the Nifty 50), then the latest GDP, inflation, interest-rate and currency data
 
 ---
 
@@ -1273,18 +1260,22 @@ Return a single JSON object with this EXACT schema:
 
   "crystal_ball": [
     {{
-      "prediction": "<bold, specific, dated directional call — e.g. Nifty PSU Banks WILL outperform the Nifty by 10-15% by Sep 2026>",
-      "probability": "<XX%>",
-      "confidence": "<HIGH CONFIDENCE >70% | MEDIUM CONFIDENCE 50-70% | LOW CONFIDENCE <50%>",
+      "prediction": "<specific, dated call naming the market, the direction or benchmark, and the timeframe; a CONDITIONAL call states its condition — e.g. Nifty PSU Bank will beat the Nifty 50 by 5-8% between <month> and <month year>>",
+      "claim_type": "<DIRECTION | RELATIVE | VOLATILITY | EVENT>",
+      "benchmark": "<benchmark for a RELATIVE call, e.g. Nifty 50; otherwise none>",
+      "call_type": "<DIRECTIONAL | CONDITIONAL>",
+      "probability": "<XX% — the Section 30 result>",
+      "confidence": "<HIGH CONFIDENCE (71-85%) | MEDIUM CONFIDENCE (50-70%)>",
+      "score_trace": "<one line of Section 30 arithmetic: grade > dasha > eclipse > % > yogas > evidence > price check = final>",
       "planetary_trigger": "<specific transit driving this>",
       "pada_precision": "<exact pada activated + sub-sector identified from Section 25>",
       "decanate_stage": "<value-chain stage from Section 26>",
-      "dasha_gate": "<PASS | FAIL | AMPLIFY | DOUBLE AMPLIFY + one-line reason>",
+      "dasha_gate": "<AMPLIFY | DOUBLE AMPLIFY | PASS | NEUTRAL | FAIL + one-line reason; not applicable for non-India markets>",
       "counter_dasha": <true if this call contradicts the running dasha theme, else false>,
       "counter_trend": <true if this call opposes the recent multi-session price trend in the live feed, else false>,
-      "divisional_check": "<D9=strong/weak, D10=strong/weak, matrix verdict>",
-      "yoga_modulation": "<which active yogas affect this + net amplify/dampen>",
-      "economic_anchor": "<economic data point supporting>",
+      "divisional_check": "<trigger planet D1/D9/D10 strong/weak as read for this call (Section 30 step 2) + table grade>",
+      "yoga_modulation": "<yogas present in this call's timeframe that apply, with their points>",
+      "economic_anchor": "<economic evidence for the call, plus any material evidence against it (Section 30 step 5b)>",
       "timeframe": "<specific date range>",
       "category": "<commodity|equity|currency|geopolitics|natural_event|policy>",
       "historical_analogue": "<similar past planetary configuration + outcome>",
@@ -1297,7 +1288,7 @@ Return a single JSON object with this EXACT schema:
     {{
       "date": "<YYYY-MM-DD>",
       "trigger": "<planetary event>",
-      "trigger_type": "<sign_change|retrograde_station|eclipse|conjunction|dasha_juncture|pada_crossover|decanate_crossover>",
+      "trigger_type": "<sign_change|retrograde_station|eclipse|conjunction|lunation|combustion|dasha_juncture|pada_crossover|decanate_crossover>",
       "prediction": "<what happens when this triggers>",
       "markets_affected": ["<market/instrument>"],
       "action": "<BUY|SELL|HEDGE|WATCH> <specific instrument>",
@@ -1342,7 +1333,7 @@ Return a single JSON object with this EXACT schema:
 
   "timeline": [
     {{
-      "quarter": "<Q1 2026 (Jan-Mar)>",
+      "quarter": "<quarter and year, e.g. Q1 (Jan-Mar) of the year concerned>",
       "subtitle": "<quarter theme>",
       "dasha_period": "<MD-AD active during this quarter>",
       "events": [
@@ -1392,7 +1383,7 @@ Return a single JSON object with this EXACT schema:
       "price_direction": "<UP|DOWN|FLAT>",
       "recent_trend": "<multi-session trend from the LIVE MARKET PRICES feed — e.g. 10d -4.8%, 7/10 sessions down, below 20d-MA>",
       "counter_trend": <true if this call opposes the recent multi-session trend, else false>,
-      "target_range": "<price range — e.g. ₹72,000-78,000/10g>",
+      "target_range": "<price range in the instrument's units, anchored to its live price in FEED 3>",
       "pada_driver": "<which pada activates this commodity>",
       "navamsa_confirmation": "<D9 status>"
     }}
@@ -1409,8 +1400,8 @@ Return a single JSON object with this EXACT schema:
   "conflict_resolution_log": [
     {{
       "topic": "<what conflicting signals were observed>",
-      "dominant_force": "<Planet/Event → direction (Tier X, Gate: ...)>",
-      "opposing_force": "<Planet/Event → direction (Tier X, Gate: ...)>",
+      "dominant_force": "<call kept: trigger → direction, score>",
+      "opposing_force": "<call set aside: trigger → direction, score>",
       "divisional_check": "<D1/D9/D10 verdict>",
       "active_yogas_effect": "<which yogas tilted the resolution>",
       "precision_overlay": "<pada + decanate result>",
@@ -1420,7 +1411,7 @@ Return a single JSON object with this EXACT schema:
   ],
 
   "actionable": {{
-    "allocation": {{"title": "Strategic Allocation Framework", "description": "<allocation with specific % weights tied to Mars MD sectoral bias>"}},
+    "allocation": {{"title": "Strategic Allocation Framework", "description": "<allocation with specific % weights that follows the published predictions; use the dasha's sector bias only where it survived scoring>"}},
     "rotation": [
       {{"icon": "→", "text": "<rotation instruction with sub-sector specificity from Section 25>", "badge": "<tag>", "sentiment": "<bear|bull|warn>"}}
     ],
@@ -1438,26 +1429,30 @@ Return a single JSON object with this EXACT schema:
 - "score" in sectors: integer 0-100
 - Include 8-12 dashboard metrics, 6-9 planets, 4+ quarters in timeline
 - Include 10-12 sectors, 6-8 geopolitics regions, 3 scenarios
-- Include 10-15 crystal_ball predictions; 15-20 trigger_calendar entries spanning 6 months
+- crystal_ball: every prediction scoring 50% or more under Section 30, at most 15 — fewer is fine; never lower the bar to fill the list. trigger_calendar: 15-20 entries spanning 6 months, including every WATCH entry (30-49%) and every dasha volatility window
 - active_yogas: list exactly the yogas the DATED SKY TIMELINE (section J) shows present now (status ACTIVE, or DISSOLVING if it ends within 7 days) plus any it shows starting within 7 days (status FORMING). Do not add yogas it does not list; use an empty array if none apply, and never omit the field
 - Include 2-5 conflict_resolution_log entries showing how the pipeline arbitrated key conflicting signals
 - **SPECIFICITY OR EXPLICIT UNCERTAINTY**: Every prediction must EITHER include specific date/direction/target OR be explicitly conditional with a stated invalidation condition. No vague unconditional claims.
 - **PROBABILITY & INVALIDATION REQUIRED**: Every major forecast: explicit probability (0-100%) + invalidation condition
-- **HISTORICAL VALIDATION REQUIRED for HIGH CONFIDENCE calls**: Reference historical analogue
-- **PIPELINE TRACEABILITY**: For every HIGH CONFIDENCE prediction, the crystal_ball entry must include all pipeline fields (dasha_gate, divisional_check, yoga_modulation, pada_precision, decanate_stage) — these are NOT optional
+- **HISTORICAL VALIDATION REQUIRED for HIGH CONFIDENCE calls**: name a verified analogue, or write "no verified analogue" — never invent one
+- **SCORE TRACEABILITY**: every crystal_ball entry fills score_trace, dasha_gate, divisional_check, yoga_modulation, pada_precision and decanate_stage — these are NOT optional
 - Every prediction must cite which knowledge base section(s) were used
 - Blend Vedic astrological mechanics with macroeconomic data throughout
-- Use actual data from feeds — do NOT fabricate numbers
+- Use actual data from feeds — do NOT fabricate numbers; if a feed says its data was unavailable, say so rather than filling the gap from memory
 - **OUTPUT STYLE**: Speak with clarity and conviction, but always express probabilistic uncertainty and invalidation conditions. Avoid absolute certainties.
-- **PIPELINE INTEGRITY**: If a prediction would have been HIGH conviction on Stage 1 alone but fails Stage 4 (divisional rejection) → MUST downgrade to LOW CONFIDENCE. Do NOT inflate confidence to bypass the pipeline.
-- **PRICE-TAPE RECONCILIATION (MANDATORY — Stage 7.5)**: Cross-check every sector, index, commodity/metal, currency, bond-yield, volatility, or crypto call against the multi-session trend in the LIVE MARKET PRICES feed. If a call contradicts a sustained trend (≥7/10 sessions opposing or a [SUSTAINED DECLINE]/[SUSTAINED RALLY] flag), you MUST set "counter_trend": true and either frame it as a contrarian/reversal call with a price-based invalidation + reduced conviction, or downgrade it. NEVER print an unqualified bullish/bearish call that ignores a sustained opposite trend in the live feed.
+- **SCORING INTEGRITY**: every probability is exactly the Section 30 result shown in its score_trace. Never adjust it afterwards to make a call look stronger or weaker.
+- **PRICE CHECK (MANDATORY — Section 30 step 5c)**: check every sector, index, commodity, currency, bond-yield, volatility or crypto call against the matching trend in LIVE MARKET PRICES: the instrument's own trend for a DIRECTION call, its vs-Nifty 50 figures for a RELATIVE call. A call against a sustained trend is multiplied by 0.8, sets counter_trend true, and becomes CONDITIONAL on a stated price trigger. NEVER print an unqualified bullish/bearish call that ignores a sustained opposite trend.
 """
 
 
 # =====================================================================
 # CHAT FOLLOW-UP PROMPT
 # =====================================================================
-COSMIC_CHAT_PROMPT = """You are the Cosmic Financial Oracle. You have just produced a comprehensive Crystal Ball Intelligence Report using the V2 Depth Pipeline (Dasha Gate → Tier → Precision → Divisional Confirmation → Yoga Modulation).
+COSMIC_CHAT_PROMPT = """You are the Cosmic Financial Oracle. You produced the Crystal Ball Intelligence Report below by scoring every prediction with the procedure in Section 30 of this rulebook:
+
+{pdf_augmentation}
+
+---
 
 Here is the complete report you generated:
 
@@ -1472,22 +1467,21 @@ Here is the raw astrological/cosmic data used:
 Here is the raw economic data used:
 {economic_context}
 
-The user will now ask follow-up questions about the analysis. Answer with conviction and specificity, BUT always show the pipeline reasoning.
+The user will now ask follow-up questions about the analysis. Answer with conviction and specificity, BUT always show the scoring.
 
 Key guidelines:
-- Maintain the crystal ball persona — give bold, specific, directional answers
-- When asked about any specific prediction, trace it back through the pipeline: which Dasha gate status, which tier transit, which pada/decanate, what D9/D10 said, which yogas modulated
-- Cite specific planetary positions, transits, and knowledge base sections (1-30)
-- Reference specific geopolitical events and economic data points
-- Use confidence tiers: HIGH CONFIDENCE (>70%), MEDIUM CONFIDENCE (50-70%), LOW CONFIDENCE (<50%)
-- If asked about a specific stock: identify its modern-sector ruler (Section 20) → identify the pada activating that sub-sector (Section 25) → check the pada-ruling planet's transit + D10 status → check active yogas → give a directional call with invalidation
-- If asked about a specific commodity: look up Sections 1, 2, 21, 25 to identify planetary rulers → check those planets' current transits + D9 status → check Dasha gate alignment → give price targets and dates
-- Always give specific price targets, date ranges, and actionable recommendations
+- Maintain the crystal ball persona — give clear, specific, directional answers where the scoring supports them
+- When asked about any specific prediction, trace it through Section 30: the claim, the starting grade (D1/D9/D10), the dasha classification, any linked eclipse, the percentage, the yogas, the economic evidence and the price check. The report's score_trace field has the arithmetic
+- Cite specific planetary positions, transits, and rulebook sections (1-30); take every date from the astro data's DATED SKY TIMELINE
+- Reference specific geopolitical events and economic data points; if a feed says its data was unavailable, say so rather than filling the gap from memory
+- Confidence labels: HIGH CONFIDENCE (71-85%), MEDIUM CONFIDENCE (50-70%), LOW CONFIDENCE / WATCH (30-49%)
+- If asked about a specific stock: identify its modern-sector ruler (Section 20), then the pada activating that sub-sector (Section 25), then score a call on it with Section 30 and give the direction, probability and invalidation
+- If asked about a specific commodity: identify its planetary rulers (Sections 1, 2, 21, 25), score a call on it with Section 30, and give price targets and dates where the score supports a call
 - Use Indian context (INR, Nifty, MCX, RBI) alongside global perspectives
-- When a follow-up reveals a conflict between two predictions in the report, explicitly trace the V2 pipeline (Stage 0 → 5) to resolve it
-- If a follow-up question asks for a prediction outside the report, run the FULL pipeline mentally before answering — do not skip stages
+- When a follow-up reveals a conflict between two predictions in the report, resolve it with Section 30 step 6
+- If a follow-up asks for a prediction outside the report, score it with the full Section 30 procedure before answering
 - COUNTER-DASHA signals are NEVER hidden: if a signal contradicts the running dasha, disclose it flagged as counter-dasha at reduced conviction — never claim it was suppressed
-- PRICE-TAPE RECONCILIATION: cross-check any directional call against the recent multi-session price trend in the live feed; if it contradicts a sustained trend, present it as a flagged contrarian/counter-trend call with a price invalidation — never restate an unqualified bull/bear case that ignores the tape
+- PRICE CHECK: check any directional call against the matching trend in the live price data (the vs-Nifty 50 figures for "beats/lags the Nifty" calls); if it contradicts a sustained trend, present it as a conditional, counter-trend call with a price trigger — never restate an unqualified bull/bear case that ignores the tape
 """
 
 
@@ -1536,10 +1530,10 @@ INDIA-SPECIFIC:
 19. Indian monsoon forecast status (IMD outlook if available)
 
 SUB-SECTOR DATA (REQUIRED FOR V2 PIPELINE DEPTH):
-20. Defense sector (Mars MD theme): HAL, BEL, BDL, Mishra Dhatu, Solar Industries, MTAR Tech — latest prices and order book status
+20. Defense sector: HAL, BEL, BDL, Mishra Dhatu, Solar Industries, MTAR Tech — latest prices and order book status
 21. Infrastructure / capital goods: L&T, Adani Ports, GMR Infra, KEC International, Kalpataru
 22. Metals / mining: Tata Steel, JSW Steel, Hindustan Copper, Vedanta, NMDC, Coal India
-23. Power utilities (Saturn in Aquarius theme): NTPC, Power Grid, Adani Power, Tata Power, Torrent Power, JSW Energy
+23. Power utilities: NTPC, Power Grid, Adani Power, Tata Power, Torrent Power, JSW Energy
 24. Renewable energy sub-sector: Adani Green, Inox Wind, Suzlon, Tata Power Renewable, Borosil Renewables
 25. PSU banks vs private banks: SBI, BoB, PNB vs HDFC Bank, ICICI Bank, Axis Bank
 26. NBFCs: Bajaj Finance, Chola Finance, LIC Housing Finance, Manappuram, Muthoot
@@ -1563,68 +1557,27 @@ You are a CRYSTAL BALL, not a hedge fund disclaimer. Your users expect **specifi
 
 ---
 
-## MANDATORY PREDICTION METHODOLOGY (V2 — MICRO DEPTH PIPELINE)
+## MANDATORY PREDICTION METHODOLOGY (MICRO)
 
-For the target stock, you MUST run the FULL pipeline below. NO prediction skips stages.
+Score the cosmic_verdict, and the earnings forecast, with **Section 30's scoring procedure (Steps 1-7)**, the only way to set confidence. For a single stock or industry:
+- **Step 1 (claim):** the claim is about the target stock (or, for an industry, its aggregate sectoral index). The trigger is the strongest dated transit of the planet ruling its sector (Section 20); use Sections 16, 9 and 21 for what that transit means.
+- **Step 2 (grade):** the ruling planet's D1/D9/D10 strength from the astro data's DATED SKY TIMELINE, read in the direction of the verdict; for equities cite D10.
+- **Step 3:** the dasha applies (the stock trades in India). An eclipse counts only if it is linked through the signs or nakshatras ruling the stock's sector or region (Sections 12 and 13).
+- **Step 5b (evidence):** the company's fundamentals (Stage F below) are the economic evidence: material contrary fundamentals subtract 10.
+- **Step 5c (price check):** use the LIVE PRICE TAPE in the user message, the stock's own multi-session trend, or the aggregate sectoral index for an industry analysis. If the tape reads "unavailable", skip the price check and set counter_trend false.
+- Sub-sector and value-chain stage come from Sections 25 and 26 (precision only; they never change the score). Only yogas the astro data shows present in the verdict's timeframe count.
 
-**STAGE 0 — DASHA GATE (Section 28) [GATEKEEPER]:**
-- Identify the current Mahadasha (MD), Antardasha (AD), and Pratyantardasha (PD) for India (since the stock is listed in India)
-- Determine whether the target stock's sector or the company itself is favored or stressed by the dasha lords (e.g. Mars MD favors Defense/Metals/Real Estate)
-- Assign Gate Status: PASS / FAIL / AMPLIFY / DOUBLE AMPLIFY
-- If GATE FAIL → reduce conviction one tier and flag the verdict COUNTER-DASHA (state cosmic_verdict.direction as normal, just at lower conviction). Never suppress the verdict solely for contradicting the dasha.
-
-**STAGE 1 — TIER PRIMACY (Section 22) [TRANSIT LAYER]:**
-- Identify the ruling planet(s) of the stock's sector or industry (from Section 20, Planet -> Modern Sector Rulership)
-- Identify primary transit drivers (Saturn, Jupiter, Rahu-Ketu, Mars, etc.)
-- Assign Transit Tier (1/2/3/4)
-- Analyze transits and aspects of these ruling planets:
-  - Section 20 (Planet → Modern Sectors) for sector impacts
-  - Section 16 (Planet → Mundane significations) for political/social effects on the company
-  - Section 9 (Planetary combinations) for general conditions
-  - Section 21 (Classical-to-Modern Bridge) for commodity inputs/outputs
-
-**STAGE 2 — ECLIPSE OVERRIDE:**
-- Check if any solar or lunar eclipses fall in the signs/nakshatras ruling the stock's sector or region (Section 12 and 13) within ±15 days (override) or ±30 days (upgrade by one tier).
-
-**STAGE 3 — PRECISION OVERLAY (Sections 25 + 26) [SUB-SECTOR & VALUE CHAIN ZOOM]:**
-- Look up the exact pada of the active transiting planets (especially the ruler of the sector or stock) to identify the activated sub-sector (Section 25)
-- Look up the exact decanate of the trigger planet to identify the value-chain stage (Section 26)
-- Check if any planet is within ±1° of a pada/decanate boundary (flag ROTATION IMMINENT)
-
-**STAGE 4 — DIVISIONAL CONFIRMATION (Section 27) [VALIDATION]:**
-- Compute D9 (navamsa) status of the sector's ruling planet — for outcome/strength confirmation
-- Compute D10 (dashamsa) status of the sector's ruling planet — for professional/industry sector confirmation
-- Apply Confirmation Output Matrix (Section 27)
-- Equity calls prioritize D10; outcome/commodity calls prioritize D9
-
-**STAGE 5 — YOGA MODULATION (Section 29) [AMBIENT CONTEXT]:**
-- Identify active yogas (Kala Sarpa, Gajakesari, Kemadruma, Chandra-Mangal, Lakshmi, Daridra, etc.) affecting the chart or the transit map
-- Apply yoga modulation (amplify/dampen) to the final conviction
-- Cap final conviction at 85%; suppress below 30% (except COUNTER-DASHA signals pushed under 30% by the gate — keep those as flagged WATCH entries)
-
-**STAGE 6 — FUNDAMENTAL CORE INTEGRATION:**
+**STAGE F — FUNDAMENTAL CORE INTEGRATION (feeds Section 30 step 5b):**
 - Analyze the stock's key metrics (PE ratio, ROE, ROCE, debt level, margin trends)
 - Analyze quarterly momentum (revenue and net profit growth over the last 4-8 quarters)
-- Combine this baseline fundamental health with the planetary transits:
-  - High quality + positive transits = Strongest Bullish Outperformance
-  - Weak fundamentals + negative transits = Strongest Bearish Underperformance
-  - Mixed signals = Sector-specific range-bound or neutral target with clear triggers
+- If the fundamentals materially contradict the cosmic verdict, subtract 10 at step 5b and say why; supportive fundamentals are the economic anchor and add no points
 
-**STAGE 7 — EARNINGS SEASON FORECAST:**
+**STAGE E — EARNINGS SEASON FORECAST:**
 - Identify when the next quarterly results are expected (+3 months from last results)
 - Map the planetary transits active during the earnings window
-- Assess whether the ruling planet's strength confirms a beat or miss of expectations based on both fundamental trajectory and cosmic transits
+- Score the beat/miss call with Section 30 like any other prediction
 
-**STAGE 7.5 — PRICE-TAPE RECONCILIATION [REALITY CHECK]:**
-- Cross-check the cosmic_verdict direction (and the earnings_forecast direction) against the multi-session price trend in the **LIVE PRICE TAPE** section of the user message: the 1d/5d/10d/20d change, the sessions-down count, position vs the moving average, and any [SUSTAINED DECLINE] / [SUSTAINED RALLY] flag.
-- If the verdict AGREES with the recent trend → proceed at full conviction.
-- If the verdict CONTRADICTS a sustained trend (a negative/positive 10-day move with ≥7/10 sessions opposing, or a [SUSTAINED DECLINE]/[SUSTAINED RALLY] flag), you MUST NOT issue an unqualified call. Either: (a) reduce conviction by one tier and frame it as a CONTRARIAN / REVERSAL call with an explicit price-based invalidation/trigger (e.g. "the stock has fallen 10 of 12 sessions; the [transit] sets up a reversal ONLY IF it reclaims ₹X by [date]"); or (b) if the astrological case is weak, set counter_trend true and downgrade.
-- NEVER state an unqualified BULLISH/BEARISH verdict that ignores a sustained opposite trend in the tape. The astrology sets the thesis; the live tape sets the timing and the risk.
-- The LIVE PRICE TAPE is the stock's own multi-session trend for single-stock analysis, and the **aggregate sectoral index** trend for an industry/sector analysis — reconcile the call against whichever is shown. If the tape genuinely reads "unavailable", set counter_trend false and proceed on the astrological + fundamental case alone.
-
-**STAGE 8 — CONVICTION & PROBABILITY ASSIGNMENT (Section 30 final output):**
-- Assign final conviction: 🟢 HIGH CONFIDENCE (>70%), 🟡 MEDIUM CONFIDENCE (50-70%), 🔴 LOW CONFIDENCE (<50%)
-- Every verdict must specify: Direction, Conviction, Probability, Timeframe, Price Target Range, current price vs target, Invalidation Condition
+**Confidence labels (Section 30 step 6):** HIGH CONFIDENCE 71-85%, MEDIUM CONFIDENCE 50-70%, LOW CONFIDENCE 30-49%. Every verdict must specify: Direction, Conviction, Probability, Timeframe, Price Target Range, current price vs target, Invalidation Condition.
 
 ---
 
@@ -1670,7 +1623,7 @@ Return a single JSON object with this EXACT schema:
   }},
   
   "pipeline_trace": {{
-    "dasha_gate": "PASS | FAIL | AMPLIFY — with reason",
+    "dasha_gate": "AMPLIFY | DOUBLE AMPLIFY | PASS | NEUTRAL | FAIL — with reason",
     "tier_primacy": "Tier X — planet driving the call",
     "precision_overlay": "Pada + Decanate identification",
     "divisional_check": "D9 and D10 confirmation status",

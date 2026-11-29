@@ -16,6 +16,7 @@ import datetime
 from flask import request, jsonify
 
 from agents.utils.ephemeris import generate_cosmic_data_report
+from agents.utils.sky_timeline import generate_sky_timeline
 from agents.base import (
     create_agent_job, update_agent_job, get_agent_job,
     store_latest_result, get_latest_result, cosmic_model_config,
@@ -29,6 +30,23 @@ from agents.prompts.cosmic_prompts import (
 # previously hardcoded gpt-5.5, which is outside the complimentary daily token allowance and silently
 # ignored the macro agent's override. See the rationale in base.py.
 COSMIC_MICRO_MODEL, COSMIC_MICRO_REASONING_EFFORT = cosmic_model_config()
+
+
+def _astro_feed():
+    """
+    Positions snapshot plus the dated sky timeline, the same astro feed the macro agent sends.
+
+    The shared rulebook's scoring procedure (Section 30) reads D1/D9/D10 strength, dasha periods and
+    yoga windows from the timeline, so the micro agent needs it too. A timeline failure falls back
+    to positions only rather than failing the run.
+    """
+    astro = generate_cosmic_data_report()
+    try:
+        astro += "\n\n" + generate_sky_timeline()
+    except Exception as exc:
+        print("COSMIC_MICRO: sky timeline failed (%s: %s); sending positions only"
+              % (type(exc).__name__, ascii(str(exc))), file=sys.stderr)
+    return astro
 
 # =====================================================================
 # CSV LAZY LOADING & LOOKUP
@@ -280,7 +298,7 @@ def _run_cosmic_micro_analysis(
                 quarterly_text = "\n".join(lines)
                 
             update_agent_job(job_id, {"progress": "🌌 Generating astronomical ephemeris data..."})
-            astro_context = generate_cosmic_data_report()
+            astro_context = _astro_feed()
             
             # Build the deterministic price-tape (multi-session trend) block
             if price_trend_text:
@@ -346,7 +364,7 @@ def _run_cosmic_micro_analysis(
                 sector_tape_text = f"Aggregate sectoral index ({sector_index_name or 'n/a'}) trend temporarily unavailable."
             
             update_agent_job(job_id, {"progress": "🌌 Generating astronomical ephemeris data..."})
-            astro_context = generate_cosmic_data_report()
+            astro_context = _astro_feed()
             
             # Formulate user message
             current_date = datetime.datetime.now().strftime("%B %d, %Y")
@@ -623,7 +641,7 @@ Quarterly Results:
 {quarterly_text}"""
 
             # Generate astro ephemeris data
-            astro_ctx = generate_cosmic_data_report()
+            astro_ctx = _astro_feed()
             
             pdf_section = ""
             if COSMIC_PDF_AUGMENTATION_TEXT.strip():
@@ -635,7 +653,7 @@ Quarterly Results:
             chat_prompt = COSMIC_MICRO_CHAT_PROMPT.format(
                 analysis=str(analysis_context)[:40000],
                 fundamental_context=fundamental_ctx[:15000],
-                astro_context=astro_ctx[:15000],
+                astro_context=astro_ctx[:40000],  # positions + dated sky timeline (~32k)
                 pdf_augmentation=pdf_section,
             )
             

@@ -1,26 +1,18 @@
 {
   "success": true,
-  "ran_at": "2026-11-28 13:51:56 IST",
+  "ran_at": "2026-11-29 13:56:21 IST",
   "dry_run": false,
-  "sitemap_entries": 5968,
-  "rows_before": 6154,
-  "rows_after": 6156,
-  "added": 2,
+  "sitemap_entries": 5970,
+  "rows_before": 6156,
+  "rows_after": 6159,
+  "added": 3,
   "added_tickers": [
-    "17154262",
-    "11120254"
+    "HEGRAPHITE",
+    "890243",
+    "890244"
   ],
-  "updated": 2,
-  "updates": [
-    {
-      "trendlyne_id": "82961",
-      "Ticker": "LAL -> MONTEIL"
-    },
-    {
-      "trendlyne_id": "3732617",
-      "Ticker": "14610181 -> MATANGI"
-    }
-  ],
+  "updated": 0,
+  "updates": [],
   "ambiguous": [
     {
       "trendlyne_id": "4596",

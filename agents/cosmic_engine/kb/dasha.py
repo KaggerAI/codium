@@ -2,30 +2,29 @@
 dasha.py — Vimshottari constants and the India natal reference.
 
 Sections 28 and 30 of the knowledge base make the running Mahadasha/Antardasha the GATEKEEPER
-above every transit signal, but §28 supplies the answer as a hardcoded table of approximate dates
-rather than a calculation. The table is not sloppy — it is exact Vimshottari arithmetic — but it
-is arithmetic from a natal Moon position that does not match what Lahiri gives at the standard
-birth instant. See docs/COSMIC_ENGINE_MIGRATION.md section 5 for the full analysis.
+above every transit signal. Which natal Moon longitude seeds the chain decides every date. See
+docs/COSMIC_ENGINE_MIGRATION.md section 5 for the original analysis.
 
 THE CALIBRATION CHOICE (this is the load-bearing decision in this module):
 
-  mode = "kb_calibrated"  (default)
-      Pins the natal Moon to 94.3857 deg, the value that reproduces every date in KB section 28
-      exactly: Saturn balance 17.500y, Mars MD from 2025-02-12, Mars-Rahu AD Jul 2025 -> Jul 2026,
-      Mars-Jupiter AD from 2026-07-29. Behaviour-neutral: the engine agrees with the rulebook and
-      with every report produced to date.
+  mode = "computed"  (default since 2026-11-29)
+      Derives the Moon from Lahiri at 15 Aug 1947 00:00 IST, New Delhi - the chart KB section 28
+      itself names - giving 93.9835 deg (Cancer 3d59'), a Saturn balance of 18.073y and the Mars
+      MD from 2025-09-09. Mars-Rahu AD 2026-02-05 -> 2027-02-24, then Mars-Jupiter to 2028-01-31.
+      Chosen because it is the stated chart computed with the ayanamsa every other part of the
+      system uses, and because it gives the dates most published readings use (Mars MD from
+      Sep 2025). KB section 28's tables were rewritten on the same date to match it.
 
-  mode = "computed"
-      Derives the Moon from Lahiri at 15 Aug 1947 00:00 IST, giving 93.9835 deg, a Saturn balance
-      of 18.073y, and Mars MD from 2025-09-09. Astronomically correct for that instant, but it
-      shifts every juncture ~7 months earlier and changes the CURRENT antardasha: as of Aug 2026
-      it says Mars-Rahu where the KB says Mars-Jupiter. Since §28 Rule G1 gives those two very
-      different theme lists, this flips the Stage 0 gate for most predictions.
+  mode = "kb_calibrated"
+      Pins the Moon to 94.3857 deg (Cancer 4d23'), the value that reproduced the ORIGINAL section 28
+      table: Saturn balance 17.500y, Mars MD from 2025-02-12, Mars-Jupiter AD from 2026-07-29.
+      Every report before 2026-11-29 used it. No standard ayanamsa gives that Moon at 00:00 IST
+      (Lahiri 93.98, True Chitra 94.00, KP 94.08, Bhasin 95.08, Raman 95.43); it needs a birth
+      time of ~00:38 IST, so the original table looks like arithmetic from a non-standard Moon.
 
-The 0.4022 deg gap between the two corresponds to a birth time of ~00:38 IST (bisection-solved)
-or an ayanamsa ~0.40 deg smaller than true Lahiri. Which is "right" is an astrological judgment,
-not an engineering one, so it is a config switch and every computed result carries a `source`
-field recording which mode produced it.
+The 0.4022 deg gap moves every juncture: computed mode puts each one about 7 months LATER than
+kb_calibrated. Which is "right" is ultimately an astrological judgment, so it stays a config switch
+and every result carries a `source` field recording which mode produced it.
 """
 
 # (lord, mahadasha years). Sequence order is fixed; the starting lord is the ruler of the natal
@@ -56,10 +55,11 @@ INDIA_NATAL = {
     "place": "New Delhi (28d36'N, 77d12'E)",
     "lagna": "Taurus",          # used for mundane house placement (KB sections 15, 19, 29)
 
-    # See the calibration note above. Change this one string to switch schools.
-    "mode": "kb_calibrated",
+    # See the calibration note above. Change this one string to switch schools. If you do, rewrite
+    # KB section 28's tables to match (tests/cosmic_engine checks they agree).
+    "mode": "computed",
 
-    # Reproduces KB section 28 exactly. Cancer 4d23' -> 1.0524 deg into Pushya -> balance 17.500y.
+    # Reproduces the ORIGINAL section 28 table. Cancer 4d23' -> 1.0524 deg into Pushya -> 17.500y.
     "moon_lon_kb_calibrated": 94.3857,
 }
 

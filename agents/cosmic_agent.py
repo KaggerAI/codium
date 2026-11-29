@@ -194,7 +194,10 @@ def _fetch_geopolitical_intelligence(call_perplexity_api_fn):
         print(f"COSMIC_AGENT: Geopolitical fetch error: {e}", file=sys.stderr)
         traceback.print_exc(file=sys.stderr)
 
-    return "Geopolitical data temporarily unavailable. Use your training knowledge for current events."
+    # Never invite the model to fill the gap from memory: remembered "current events" are stale and
+    # read as live. The prompt tells it to say the data was unavailable instead.
+    return ("GEOPOLITICAL DATA UNAVAILABLE for this run. Do not substitute remembered events; say in "
+            "the report that live geopolitical data was unavailable.")
 
 
 def _fetch_economic_indicators(call_perplexity_search_api_fn):
@@ -234,7 +237,8 @@ def _fetch_economic_indicators(call_perplexity_search_api_fn):
         print(f"COSMIC_AGENT: Economic indicators fetch error: {e}", file=sys.stderr)
         traceback.print_exc(file=sys.stderr)
 
-    return "Economic indicator data temporarily unavailable. Use your training knowledge for latest rates and data."
+    return ("ECONOMIC INDICATOR DATA UNAVAILABLE for this run. Do not substitute remembered rates or "
+            "figures; say in the report that live economic data was unavailable.")
 
 
 # =====================================================================
@@ -329,7 +333,10 @@ def _run_cosmic_analysis(
 
         # Build the user message with all gathered data. Both live feeds are capped here —
         # see COSMIC_*_PROMPT_CAP above for why.
-        current_date = datetime.datetime.now().strftime("%B %d, %Y")
+        # India date, matching the sky feed (IST). The host clock is UTC on Azure, which dated
+        # manual runs between 00:00 and 05:30 IST a day early.
+        ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+        current_date = datetime.datetime.now(ist).strftime("%B %d, %Y")
         user_message = f"""## REPORT DATE: {current_date}
 ## REGION FOCUS: {region_focus}
 
@@ -390,7 +397,7 @@ Now produce the complete Cosmic Macro Intelligence Report as a single JSON objec
                 mins, secs = divmod(int(time.time() - synth_start), 60)
                 update_agent_job(job_id, {"progress": (
                     f"🌌 Synthesizing the Cosmic Macro report — {mins}m {secs:02d}s elapsed. "
-                    f"This step usually takes 8-12 minutes.")})
+                    f"This step usually takes 15-20 minutes.")})
 
         threading.Thread(target=_synthesis_ticker, daemon=True,
                          name="cosmic-synthesis-ticker").start()
@@ -399,7 +406,10 @@ Now produce the complete Cosmic Macro Intelligence Report as a single JSON objec
             analysis_result = call_openai_api_fn(
                 messages,
                 model=COSMIC_SYNTHESIS_MODEL,
-                timeout=1500,  # 25-minute overall deadline; a normal run takes ~10
+                # 40-minute overall deadline. Scoring every call with Section 30 and writing its
+                # score_trace made the synthesis ~19 min on 2026-11-29 (it was ~10), too close to
+                # the old 25-minute limit.
+                timeout=2400,
                 reasoning_effort=COSMIC_REASONING_EFFORT,
                 background=True,
             )
@@ -619,12 +629,16 @@ def register_cosmic_routes(
             astro_ctx = data.get("astro_context", "Not available")
             economic_ctx = data.get("economic_context", "Not available")
 
+            # The chat is told to apply Section 30 and cite rulebook sections, so it needs the
+            # rulebook itself. It comes first in the prompt (after one static line), so OpenAI's
+            # prompt caching can reuse it across messages.
             chat_prompt = COSMIC_CHAT_PROMPT.format(
+                pdf_augmentation=COSMIC_PDF_AUGMENTATION_TEXT,
                 analysis=analysis_context[:40000],
                 geopolitical_context=geopolitical_ctx[:15000],
-                # Positions (~2k) + dated sky timeline (~25k with D9/D10, dasha and yogas):
-                # the old 15000 cut off everything after the first upcoming events.
-                astro_context=astro_ctx[:30000],
+                # Positions (~2k) + dated sky timeline (~30k with D9/D10, dasha, yogas and the
+                # Section 4/11 facts): the old 15000 cut off everything after the first events.
+                astro_context=astro_ctx[:40000],
                 economic_context=economic_ctx[:15000],
             )
 

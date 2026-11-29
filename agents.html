@@ -9909,6 +9909,18 @@
                     if (cb.economic_anchor) html += `<span>📊 ${_esc(cb.economic_anchor)}</span>`;
                     if (cb.historical_analogue) html += `<span>📜 ${_esc(cb.historical_analogue)}</span>`;
                     html += `</div>`;
+                    // Qualifications the scoring attached to this call. They were in the JSON but
+                    // never shown, so a counter-trend or conditional call read as unqualified.
+                    const cbIsTrue = v => v === true || String(v).toLowerCase() === 'true';
+                    const cbTags = [];
+                    if ((cb.call_type || '').toUpperCase() === 'CONDITIONAL') cbTags.push('Conditional call');
+                    if (cbIsTrue(cb.counter_dasha)) cbTags.push("Against India's current dasha");
+                    if (cbIsTrue(cb.counter_trend)) cbTags.push('Against the price trend');
+                    if (cbTags.length) {
+                        html += `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">`;
+                        cbTags.forEach(t => { html += `<span class="cr-badge" style="background:#fbbf24;color:#000;font-weight:600;">⚠ ${_esc(t)}</span>`; });
+                        html += `</div>`;
+                    }
                     if (cb.invalidation_condition) {
                         html += `<div style="margin-top:6px;padding:4px 8px;background:rgba(248,113,113,0.1);border-left:2px solid #f87171;font-size:10px;color:var(--text-muted);"><strong>Invalidation:</strong> ${_esc(cb.invalidation_condition)}</div>`;
                     }
@@ -9957,6 +9969,9 @@
                         const cvRaw = (tc.conviction || '').toUpperCase();
                         const cvColor = cvRaw.includes('HIGH') ? '#34d399' : cvRaw.includes('MEDIUM') ? '#fbbf24' : cvRaw.includes('LOW') ? '#f87171' : '#94a3b8';
                         html += `<span class="cr-badge" style="background:${cvColor};color:#000;font-weight:600;">${_esc(tc.conviction)}</span>`;
+                    }
+                    if (tc.counter_dasha === true || String(tc.counter_dasha).toLowerCase() === 'true') {
+                        html += `<span class="cr-badge" style="background:#fbbf24;color:#000;font-weight:600;">⚠ Against India's current dasha</span>`;
                     }
                     (tc.markets_affected || []).forEach(m => { html += `<span class="cr-badge neut">${_esc(m)}</span>`; });
                     html += `</div></div>`;

@@ -614,9 +614,10 @@ def _yoga_lines(jd_now):
     flags = {name: [name in states(t) for t in grid] for name in YOGA_DEFINITIONS}
 
     lines = [
-        "- Lakshmi, Daridra and Vipreet Raja are defined by house lords; these are counted from "
-        "India's %s lagna (independence chart). A different chart (Aries ingress, eclipse, "
-        "lunation) can give a different answer for those three." % lagna,
+        "- This section covers the current sky: today's transits and the next six months. Yogas "
+        "in an Aries ingress, eclipse or lunation chart are not computed here; do not assert them.",
+        "- Lakshmi, Daridra and Vipreet Raja are defined by house lords, counted from India's %s "
+        "lagna (independence chart): apply them to India predictions only." % lagna,
         "- Yogas that involve the Moon switch on and off every few days as it changes sign; the "
         "windows below say exactly when.",
         "- Readings used where Section 29 is ambiguous: Daridra counts if ANY one of its three "
@@ -669,6 +670,94 @@ def _yoga_lines(jd_now):
     return lines
 
 
+MARGASHIRSHA_SUN_SIGN = 7   # Scorpio: the amanta month that begins with the Sun there is Margashirsha
+ROHINI = 3                  # nakshatra index
+PURVA_ASHADHA = 19          # nakshatra index
+CLOUD_DELIVERY_DAYS = 195   # Section 11A: rain is "delivered" 195 days after conception
+
+
+def _rule_fact_lines(jd_now):
+    """
+    Facts that particular rulebook sections need and nothing else lists: the Section 4 Samvatsar
+    cabinet (Jyotish weekdays), the Section 11A conception-of-clouds window and the Section 11D
+    Rohini Niwas count. Arithmetic only; the effects stay in the rulebook.
+    """
+    from agents.cosmic_engine import samvatsar as SV
+    from agents.cosmic_engine.events import sun_ingress_moments
+
+    lines = []
+
+    # Section 4: the cabinet for the running samvatsar year, plus the next one if it starts soon.
+    year = SV.samvatsar_year_for(_jd_to_dt(jd_now))
+    years = [year]
+    nxt = SV.chaitra_shukla_pratipada(year + 1)
+    if nxt is not None and nxt - jd_now <= UPCOMING_DAYS:
+        years.append(year + 1)
+    for y in years:
+        cab = SV.cabinet(y)
+        if not cab.get("pratipada"):
+            lines.append("- Samvatsar cabinet %d: not determinable" % y)
+            continue
+        lines.append("- Samvatsar cabinet (Section 4) for the year from Chaitra Shukla Pratipada %s "
+                     "to %s; Jyotish weekdays at New Delhi sunrise:" % (cab["pratipada"],
+                                                                         cab["window_end"]))
+        for p in cab["portfolios"].values():
+            if p.get("lord"):
+                what = p["determined_by"].replace("enters ardra", "enters Ardra nakshatra")
+                lines.append("    %s: %s, %s (%s) -> %s" % (p["portfolio"], what, p["moment"],
+                                                          p["weekday"], p["lord"]))
+            else:
+                lines.append("    %s: not determinable" % p["portfolio"])
+
+    # Section 11A: the Moon in Purva Ashadha during Margashirsha Shukla Paksha.
+    lunations = _lunations(jd_now - 330, jd_now + UPCOMING_DAYS)
+    starts = [x["jd"] for x in lunations if x["text"].startswith("Amavasya")
+              and _sign(_pos(x["jd"], "Sun")[0]) == MARGASHIRSHA_SUN_SIGN]
+    if starts:
+        start = starts[-1]
+        ends = [x["jd"] for x in lunations if x["text"].startswith("Purnima") and x["jd"] > start]
+        end = ends[0] if ends else start + 15.0
+        fn = lambda t: _nak(_pos(t, "Moon")[0]) == PURVA_ASHADHA  # noqa: E731
+        inside = []
+        t_in = start if fn(start) else None
+        for jd, _before, after in _changes_in(fn, start, end, step=1.0 / 24.0):
+            if after:
+                t_in = jd
+            elif t_in is not None:
+                inside.append((t_in, jd))
+                t_in = None
+        if t_in is not None:
+            inside.append((t_in, end))
+        lines.append("- Margashirsha Shukla Paksha (Section 11A): %s to %s" % (_ist(start), _ist(end)))
+        if inside:
+            for a, b in inside:
+                lines.append("    Moon in Purva Ashadha (conception of clouds): %s to %s; %d days "
+                             "later (Section 11A delivery): %s" % (
+                                 _ist(a), _ist(b), CLOUD_DELIVERY_DAYS,
+                                 _ist(a + CLOUD_DELIVERY_DAYS)[:10]))
+        else:
+            lines.append("    The Moon does not pass through Purva Ashadha in this fortnight")
+
+    # Section 11D: the Moon's nakshatra at the Sun's entry into Aries, counted from Rohini.
+    seen = set()
+    for lo, hi in ((jd_now - 365, jd_now), (jd_now, jd_now + 365)):
+        moments = sun_ingress_moments(lo, hi, ["Aries"])
+        for jd in moments.values():
+            if round(jd, 3) in seen:
+                continue
+            seen.add(round(jd, 3))
+            nak = _nak(_pos(jd, "Moon")[0])
+            count27 = (nak - ROHINI) % 27 + 1
+            passes_abhijit = nak > 20 or nak < ROHINI
+            count = "%d" % count27 if not passes_abhijit else "%d (%d if Abhijit is counted)" % (
+                count27, count27 + 1)
+            lines.append("- Sun enters Aries %s%s: Moon in %s; count from Rohini (Rohini = 1) for "
+                         "Rohini Niwas (Section 11D): %s" % (_ist(jd, weekday=True),
+                                                             _jyotish_weekday_note(jd),
+                                                             NAKSHATRAS[nak], count))
+    return lines
+
+
 def _dasha_lines(jd_now):
     """India's running Vimshottari periods and the ones ahead, with exact dates."""
     from agents.cosmic_engine import dasha as D  # the engine's Section 28 arithmetic
@@ -697,12 +786,12 @@ def _dasha_lines(jd_now):
     pd = pds[pi]
 
     natal_lon, source = D.natal_moon_longitude()
-    lines = ["- Chart: India independence, 15 Aug 1947 00:00 IST; natal Moon %s (%s). Calibrated "
-             "so the dates reproduce the rulebook's Section 28 table, whose months are rounded; "
-             "use these dates (each good to about a day)." % (
-                 _where(natal_lon), NAKSHATRAS[_nak(natal_lon)])]
-    if source != "kb_calibrated":
-        lines[0] += " (calibration mode: %s)" % source
+    how = ("computed with Lahiri for that moment" if source == "computed" else
+           "pinned to reproduce the original (pre-2026-11-29) Section 28 table; calibration mode "
+           "'%s'" % source)
+    lines = ["- Chart: India independence, 15 Aug 1947 00:00 IST, New Delhi; natal Moon %s (%s), "
+             "%s. Section 28's tables round these to the month; use these dates (each good to "
+             "about a day)." % (_where(natal_lon), NAKSHATRAS[_nak(natal_lon)], how)]
     lines.append("- Mahadasha: %s, %s to %s (%d days left)" % (
         md["lord"], day(md["start_jd"]), day(md["end_jd"]), md["end_jd"] - jd_now))
     lines.append("- Antardasha: %s-%s, %s to %s (%d days left)" % (
@@ -739,12 +828,24 @@ def _eclipse_lines(jd_now):
     for e in sorted(found, key=lambda x: x["jd"]):
         when = "%.0f days ago" % (jd_now - e["jd"]) if e["jd"] < jd_now else "in %.0f days" % (
             e["jd"] - jd_now)
-        vis = ("visible from New Delhi, %.1f h there" % e["duration_hours"]
-               if e.get("visible_locally") and e.get("duration_hours")
-               else "not visible from New Delhi")
-        lines.append("- %s (%s): %s %s eclipse in %s (%s), %s-nodal, %s" % (
-            _ist(e["jd"], weekday=True), when, e["eclipse_type"], e["kind"], e["sign"],
-            e["nakshatra"], e["node"], vis))
+        low, high = e.get("effect_months_kb_bracket") or ((6, 12) if e["kind"] == "solar" else (1, 3))
+        if e.get("visible_locally") and e.get("duration_hours"):
+            hours = e["duration_hours"]
+            vis = "visible from New Delhi, %.1f h there" % hours
+            if e["kind"] == "lunar":
+                # Section 5: about a month per hour; Section 24 caps it to its range.
+                months = min(max(hours, low), high)
+                vis += ("; effect about %.1f months by Section 5's month-per-hour rule, %.1f within "
+                        "Section 24's %g-%g month range" % (hours, months, low, high))
+            else:
+                vis += "; effect within Section 24's %g-%g month range (longer eclipses toward %g)" % (
+                    low, high, high)
+        else:
+            vis = ("not visible from New Delhi, so no local duration; effect within Section 24's "
+                   "%g-%g month range" % (low, high))
+        lines.append("- %s%s (%s): %s %s eclipse in %s (%s), %s-nodal, %s" % (
+            _ist(e["jd"], weekday=True), _jyotish_weekday_note(e["jd"]), when, e["eclipse_type"],
+            e["kind"], e["sign"], e["nakshatra"], e["node"], vis))
     return lines
 
 
@@ -752,10 +853,21 @@ def _eclipse_lines(jd_now):
 # Public
 # ---------------------------------------------------------------------------
 
+def _jyotish_weekday_note(jd):
+    """' [before sunrise: Jyotish weekday Sunday]' when the Jyotish day differs from the civil one."""
+    try:
+        from agents.cosmic_engine.samvatsar import vedic_weekday
+        _idx, name, _lord, shifted = vedic_weekday(jd)
+    except Exception:
+        return ""
+    return " [before sunrise: Jyotish weekday %s]" % name if shifted else ""
+
+
 def _event_line(e, jd_now):
     delta = e["jd"] - jd_now
     rel = ("%dd ago" % round(-delta)) if delta < 0 else ("in %dd" % round(delta))
-    return "- %s (%s): %s" % (_ist(e["jd"], weekday=True), rel, e["text"])
+    return "- %s%s (%s): %s" % (_ist(e["jd"], weekday=True), _jyotish_weekday_note(e["jd"]), rel,
+                                e["text"])
 
 
 def generate_sky_timeline(now_utc=None):
@@ -782,7 +894,12 @@ def generate_sky_timeline(now_utc=None):
     out.append("How to use this block:")
     out.append("- Every date you give for a sign change, nakshatra or pada change, station, "
                "conjunction, opposition, combustion, lunation or eclipse must come from this "
-               "block. If an event is not listed here, do not put a date on it.")
+               "block, or follow from a listed date by a rule in the rulebook (e.g. Mercury's "
+               "shadow period is a week either side of its stations). If a date is neither, say "
+               "it was not calculated; do not estimate it.")
+    out.append("- Weekdays are calendar (midnight-to-midnight) weekdays. Jyotish counts the day "
+               "from sunrise: an event before sunrise in New Delhi shows its Jyotish weekday in "
+               "brackets. Section K's Samvatsar cabinet already uses Jyotish weekdays.")
     out.append("- Do not work out the next sign from the degree. Rahu and Ketu move BACKWARD "
                "through the zodiac, and a planet near a station turns around before it reaches "
                "the boundary ahead. Each body's next sign change is stated below.")
@@ -790,8 +907,9 @@ def generate_sky_timeline(now_utc=None):
                "mean node, whose sign changes fall days to weeks apart from the true node's. "
                "Both dates are listed; they are one event, not two.")
     out.append("- Other ayanamsas (KP, Raman) move boundary crossings by days. Use these dates.")
-    out.append("- D9/D10 placements (section H), India's dasha periods (section I) and which "
-               "yogas are present (section J) are computed here too. Use them as given; do not "
+    out.append("- D9/D10 placements (section H), India's dasha periods (section I), which yogas "
+               "are present (section J) and the rule-specific facts in section K (Samvatsar "
+               "cabinet, rain and crop dates) are computed here too. Use them as given; do not "
                "recompute them.")
     out.append("- This block holds computed facts only. It makes no predictions.")
     out.append("")
@@ -843,7 +961,9 @@ def generate_sky_timeline(now_utc=None):
              lambda: _divisional_lines(jd_now)),
             ("I. INDIA VIMSHOTTARI DASHA (Section 28)", lambda: _dasha_lines(jd_now)),
             ("J. MUNDANE YOGAS (Section 29): which configurations are present, and when. "
-             "Presence only; their effects are in Section 29.", lambda: _yoga_lines(jd_now))):
+             "Presence only; their effects are in Section 29.", lambda: _yoga_lines(jd_now)),
+            ("K. RULE-SPECIFIC FACTS (Sections 4 and 11): computed moments only; the rules' "
+             "meanings are in the rulebook.", lambda: _rule_fact_lines(jd_now))):
         out.append(title)
         try:
             out.extend(build())
