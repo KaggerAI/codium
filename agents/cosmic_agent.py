@@ -20,6 +20,7 @@ import traceback
 import json
 import datetime
 from agents.utils.ephemeris import generate_cosmic_data_report
+from agents.utils.sky_timeline import generate_sky_timeline
 from agents.utils.market_data import get_live_market_data
 from agents import cosmic_engine
 
@@ -272,6 +273,17 @@ def _run_cosmic_analysis(
         print(f"COSMIC_AGENT: Step 2 — Calculating exact astronomical ephemeris data", file=sys.stderr)
 
         astro_context = generate_cosmic_data_report()
+
+        # Dated sky facts: direction of motion, sign-change / station / pada dates, exact
+        # conjunctions and oppositions, combustion, lunations, eclipses, recent and upcoming, in
+        # IST. Without it the model inferred dates from the positions snapshot and got them wrong
+        # (Rahu "about to enter Sagittarius" the day after it entered Capricorn). Facts only: no
+        # engine signals reach the prompt, so the report and the engine stay independent.
+        try:
+            astro_context += "\n\n" + generate_sky_timeline()
+        except Exception as exc:
+            print("COSMIC_AGENT: sky timeline failed (%s: %s); sending positions only"
+                  % (type(exc).__name__, ascii(str(exc))), file=sys.stderr)
 
         # Shadow engine: compute the deterministic chart alongside the existing feed. This does
         # NOT touch the prompt — it exists so we can measure how often the model's asserted
@@ -610,7 +622,9 @@ def register_cosmic_routes(
             chat_prompt = COSMIC_CHAT_PROMPT.format(
                 analysis=analysis_context[:40000],
                 geopolitical_context=geopolitical_ctx[:15000],
-                astro_context=astro_ctx[:15000],
+                # Positions (~2k) + dated sky timeline (~25k with D9/D10, dasha and yogas):
+                # the old 15000 cut off everything after the first upcoming events.
+                astro_context=astro_ctx[:30000],
                 economic_context=economic_ctx[:15000],
             )
 

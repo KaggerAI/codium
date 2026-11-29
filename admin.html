@@ -103,6 +103,29 @@
             }
         }
 
+        /* Five desktop tabs don't fit beside an absolutely-positioned theme toggle below 1280px:
+           tighten the tabs and let the toggle take its own space in the right-hand group. */
+        @media (min-width: 1024px) and (max-width: 1279px) {
+            .adm-tabs > button {
+                padding-left: .5rem;
+                padding-right: .5rem;
+                font-size: .8125rem;
+            }
+
+            .adm-tabs > button.pl-5 {
+                padding-left: .625rem;
+            }
+
+            .adm-right > .kg-theme-toggle {
+                position: static;
+                margin-top: 0;
+            }
+
+            .adm-right.space-x-4 > .kg-theme-toggle + .adm-back {
+                margin-left: 1rem;
+            }
+        }
+
         @media (max-width: 1023px) {
             body .adm-nav-inner {
                 padding-top: .625rem;
@@ -247,6 +270,10 @@
                         class="px-4 py-1.5 rounded-md text-sm font-medium transition-all text-slate-400 hover:text-white border-l border-slate-700 ml-1 pl-5">
                         📝 Blog
                     </button>
+                    <button onclick="switchTab('backtest')" id="btn-tab-backtest"
+                        class="px-4 py-1.5 rounded-md text-sm font-medium transition-all text-slate-400 hover:text-white border-l border-slate-700 ml-1 pl-5">
+                        🔭 Backtest
+                    </button>
                 </div>
                 <div class="adm-right relative flex items-center space-x-4">
                     <button class="kg-theme-toggle text-slate-300" data-kg-theme-toggle></button>
@@ -274,6 +301,10 @@
         <button onclick="switchTab('blog')" id="mobile-btn-tab-blog"
             class="flex-1 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400">
             Blog
+        </button>
+        <button onclick="switchTab('backtest')" id="mobile-btn-tab-backtest"
+            class="flex-1 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400">
+            Backtest
         </button>
     </div>
 
@@ -686,12 +717,157 @@
                 </div>
             </div>
         </div>
+
+        <!-- Tab 5: Cosmic engine backtest -->
+        <div id="tab-content-backtest" class="hidden">
+            <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mb-8">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                    <h2 class="text-xl font-bold">🔭 Cosmic engine backtest</h2>
+                    <button onclick="btLoadRuns()" class="text-slate-400 hover:text-white transition-colors text-sm">↻ Refresh</button>
+                </div>
+                <p class="text-slate-400 text-sm mb-2">
+                    Replays the <strong class="text-slate-300">deterministic Cosmic engine</strong> (the rulebook executed in Python)
+                    on every past NSE trading day, as of 08:00 IST, with nothing but that timestamp as input, then scores each
+                    directional call against what the market actually did next.
+                </p>
+                <p class="text-amber-400 text-sm mb-5">
+                    This measures the rulebook, not the published Cosmic Macro report. The report is still written by the AI model
+                    (the engine runs in shadow mode), and the model can't be replayed into the past because it already knows what happened.
+                </p>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+                    <div>
+                        <label for="bt-start" class="block text-sm font-medium text-slate-300 mb-1">First decision day</label>
+                        <input id="bt-start" type="date" value="2008-01-01" min="2008-01-01"
+                            class="w-full px-3 py-2 bg-slate-900/50 border border-slate-600 rounded-lg text-white text-sm">
+                    </div>
+                    <div>
+                        <label for="bt-end" class="block text-sm font-medium text-slate-300 mb-1">Last decision day</label>
+                        <input id="bt-end" type="date"
+                            class="w-full px-3 py-2 bg-slate-900/50 border border-slate-600 rounded-lg text-white text-sm">
+                    </div>
+                    <div>
+                        <label for="bt-step" class="block text-sm font-medium text-slate-300 mb-1">Sampling</label>
+                        <select id="bt-step" class="w-full px-3 py-2 bg-slate-900/50 border border-slate-600 rounded-lg text-white text-sm">
+                            <option value="1">Every trading day (most accurate)</option>
+                            <option value="5">Every 5th day (~5x faster)</option>
+                            <option value="10">Every 10th day (quick look)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="bt-label" class="block text-sm font-medium text-slate-300 mb-1">Label (optional)</label>
+                        <input id="bt-label" type="text" maxlength="80" placeholder="e.g. after yoga factor change"
+                            class="w-full px-3 py-2 bg-slate-900/50 border border-slate-600 rounded-lg text-white placeholder-slate-500 text-sm">
+                    </div>
+                    <div>
+                        <button onclick="btStart()" id="bt-run-btn"
+                            class="kg-brand-btn w-full bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 px-5 py-2 rounded-lg font-semibold text-sm">
+                            Run backtest
+                        </button>
+                    </div>
+                </div>
+                <label class="flex items-start gap-2 mt-4 text-sm text-slate-300 cursor-pointer">
+                    <input id="bt-tape" type="checkbox" class="mt-1">
+                    <span>Feed the engine's price-trend check (Stage 7.5) with point-in-time trends, using closes before each decision day only.
+                        <span class="text-slate-500">Off matches production: the live engine runs with this check switched off.</span></span>
+                </label>
+                <label class="flex items-start gap-2 mt-2 text-sm text-slate-300 cursor-pointer">
+                    <input id="bt-extra" type="checkbox" class="mt-1">
+                    <span>Add the rulebook sections the engine doesn't use yet: Sun ingress Teji/Manda (§3/3A), weekday repetition (§8), Sun conjunctions (§9) and eclipses applied to markets.
+                        <span class="text-slate-500">Off matches production. On is an experiment: the live engine doesn't include these.</span></span>
+                </label>
+                <p class="text-xs text-slate-500 mt-3">A full daily run since 2008 takes about 5 to 20 minutes the first time. Repeat runs reuse cached
+                    engine replays and finish in about a minute, unless the engine's rules have changed since.</p>
+                <div id="bt-msg" class="text-sm mt-3"></div>
+
+                <div id="bt-active" class="hidden mt-5 p-4 rounded-lg border border-blue-500/40 bg-blue-500/10">
+                    <div class="flex justify-between text-sm mb-2"><span id="bt-active-msg">Starting…</span><span id="bt-active-pct">0%</span></div>
+                    <div class="w-full h-2 bg-slate-700 rounded-full overflow-hidden"><div id="bt-active-bar" class="h-2 bg-blue-500 rounded-full" style="width:0%"></div></div>
+                </div>
+
+                <h3 class="text-sm font-medium text-slate-300 mt-6 mb-2">Runs</h3>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm" id="bt-runs-table">
+                        <thead>
+                            <tr class="text-left text-slate-400 border-b border-slate-700">
+                                <th class="py-2 pr-3 font-medium">Run</th>
+                                <th class="py-2 pr-3 font-medium">Period</th>
+                                <th class="py-2 pr-3 font-medium">Settings</th>
+                                <th class="py-2 pr-3 font-medium">State</th>
+                                <th class="py-2 pr-3 font-medium">Published calls (own horizon)</th>
+                                <th class="py-2 font-medium"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="bt-runs-body"><tr><td colspan="6" class="py-3 text-slate-500">Loading…</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Results -->
+            <div id="bt-results" class="hidden">
+                <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mb-8">
+                    <div class="flex flex-wrap items-start justify-between gap-4 mb-4">
+                        <div>
+                            <h2 class="text-xl font-bold" id="bt-res-title">Results</h2>
+                            <p class="text-slate-400 text-xs mt-1" id="bt-res-sub"></p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-3">
+                            <label class="text-sm text-slate-400" for="bt-level">Count each call</label>
+                            <select id="bt-level" onchange="btRender()" class="px-3 py-2 bg-slate-900/50 border border-slate-600 rounded-lg text-white text-sm">
+                                <option value="episode">Once (episodes)</option>
+                                <option value="daily">Every day it was live</option>
+                            </select>
+                            <label class="text-sm text-slate-400" for="bt-hz">Horizon</label>
+                            <select id="bt-hz" onchange="btRender()" class="px-3 py-2 bg-slate-900/50 border border-slate-600 rounded-lg text-white text-sm">
+                                <option value="nat">Signal's own horizon</option>
+                                <option value="5">1 week</option>
+                                <option value="21">1 month</option>
+                                <option value="63">3 months</option>
+                                <option value="126">6 months</option>
+                                <option value="life">While the signal stays live</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="bt-answer" class="p-4 rounded-xl border border-slate-700 bg-slate-900/50 text-sm leading-relaxed mb-5"></div>
+                    <div id="bt-cards" class="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-6"></div>
+                    <div id="bt-tables" class="space-y-8"></div>
+                </div>
+
+                <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mb-8">
+                    <h2 class="text-xl font-bold mb-3">What could be scored</h2>
+                    <div id="bt-coverage" class="text-sm"></div>
+                </div>
+
+                <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700">
+                    <h2 class="text-xl font-bold mb-3">How this is measured</h2>
+                    <ul class="text-sm text-slate-300 space-y-2 list-disc pl-5">
+                        <li><strong>No look-ahead in the inputs.</strong> On each decision day the engine is called at 08:00 IST with only the timestamp.
+                            Planet positions, the dasha and the 180-day event calendar are astronomy, which is known in advance (the live agent uses the same calendar).
+                            With the price-trend option on, the engine sees closes dated strictly before the decision day.</li>
+                        <li><strong>Tradeable entry.</strong> Outcomes run from the first close on or after the decision day to the close 5, 21, 63 or 126 trading days later.
+                            A call with no close within 5 days, or whose horizon hasn't elapsed yet, is left out rather than filled in.</li>
+                        <li><strong>Counted once.</strong> A standing call ("Banking UP while Jupiter holds Leo") repeats every day it stays true. An <em>episode</em> is one
+                            unbroken run of the same target, direction and driver, scored once from its first day. Daily counts overlap heavily and overstate the sample.</li>
+                        <li><strong>Base rate, not 50%.</strong> Markets drift, so "UP" is often right by default. Each call is compared with how often that instrument moved
+                            in that direction over the same horizon across the whole run. <em>Edge</em> is hit rate minus base rate.</li>
+                        <li><strong>vs Nifty.</strong> For Indian equity calls, the relative columns ask whether the sector beat (UP) or lagged (DOWN) the Nifty 50.</li>
+                        <li><strong>Honest intervals.</strong> Calls made on the same day share planets and are correlated, so the 95% interval on the edge comes from
+                            resampling whole calendar months. "No measurable edge" means the interval includes zero.</li>
+                        <li><strong>Comparator.</strong> "Momentum" is a free rule: call UP if the instrument rose over the 20 sessions before the decision day.</li>
+                        <li><strong>Proxies are labelled.</strong> Where no index history exists (Defence, Media, Hospitals, Insurance), small baskets of today's well-known
+                            stocks stand in. Today's well-known names were usually yesterday's winners, so baskets can flatter UP calls. Filter on mapping quality to check.</li>
+                        <li><strong>Rule content.</strong> The rulebook was assembled in 2025-26. Its timing arithmetic is classical, but any rule written with recent
+                            market history in mind would score well in-sample. The cleanest evidence is the period after the rules were frozen: compare the most recent years.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
     </main>
 
     <script>
         // Tab Management
         function switchTab(tab) {
-            const tabs = ['users', 'cache', 'insights', 'blog'];
+            const tabs = ['users', 'cache', 'insights', 'blog', 'backtest'];
             tabs.forEach(t => {
                 const content = document.getElementById(`tab-content-${t}`);
                 const btn = document.getElementById(`btn-tab-${t}`);
@@ -717,6 +893,8 @@
                 loadInsights();
             } else if (tab === 'blog') {
                 loadBlogs();
+            } else if (tab === 'backtest') {
+                btLoadRuns();
             } else {
                 loadUsers();
                 loadContactRequests();
@@ -729,6 +907,266 @@
             loadContactRequests();
             tlLoadStatus();
         });
+
+        // =====================================================================
+        // Cosmic engine backtest
+        // =====================================================================
+        let btRuns = [], btData = null, btPollTimer = null;
+        const BT_API = '/api/admin/cosmic-backtest/runs';
+        const BT_VERDICT = {
+            'beats base rate': 'bg-emerald-500/15 text-emerald-400',
+            'worse than base rate': 'bg-red-500/15 text-red-400',
+            'no measurable edge': 'bg-slate-600/40 text-slate-300',
+            'too few calls': 'bg-slate-700/40 text-slate-500',
+        };
+        const BT_CLASS_LABEL = {
+            crystal_ball: 'Crystal ball (headline calls)', trigger_calendar: 'Trigger calendar (watch list)',
+            counter_dasha_watch: 'Counter-dasha watch', suppressed: 'Suppressed (not published)',
+        };
+
+        function btPct(x, d = 1) { return x == null ? '—' : (100 * x).toFixed(d) + '%'; }
+        function btPts(x) { return x == null ? '—' : (x >= 0 ? '+' : '−') + Math.abs(100 * x).toFixed(1) + ' pts'; }
+        function btSigned(x) { return (x < 0 ? '−' : '') + Math.abs(x).toFixed(1); }
+        function btCi(ci) { return (!ci || ci[0] == null) ? '' : `${btSigned(100 * ci[0])} to ${btSigned(100 * ci[1])}`; }
+        function btNum(x) { return x == null ? '—' : Number(x).toLocaleString(); }
+        function btVerdict(v) { return `<span class="px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${BT_VERDICT[v] || BT_VERDICT['too few calls']}">${tlEsc(v || '—')}</span>`; }
+
+        async function btLoadRuns() {
+            const endEl = document.getElementById('bt-end');
+            if (!endEl.value) endEl.value = new Date().toISOString().slice(0, 10);
+            try {
+                const r = await fetch(BT_API, { credentials: 'same-origin' });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || r.statusText);
+                btRuns = d.runs || [];
+            } catch (e) {
+                document.getElementById('bt-runs-body').innerHTML = `<tr><td colspan="6" class="py-3 text-red-400">Could not load runs: ${tlEsc(e.message)}</td></tr>`;
+                return;
+            }
+            btRenderRuns();
+            const active = btRuns.find(x => ['queued', 'running'].includes(x.status.state));
+            if (active) btPoll(active.run_id);
+            if (!btData) {
+                const done = btRuns.find(x => x.status.state === 'complete');
+                if (done) btView(done.run_id);
+            }
+        }
+
+        function btRenderRuns() {
+            const body = document.getElementById('bt-runs-body');
+            if (!btRuns.length) {
+                body.innerHTML = '<tr><td colspan="6" class="py-3 text-slate-500">No runs yet. Start one above.</td></tr>';
+                return;
+            }
+            body.innerHTML = btRuns.map(run => {
+                const c = run.config || {}, st = run.status || {}, m = run.meta;
+                const h = m && m.headline;
+                const state = st.state || '?';
+                const stateCls = state === 'complete' ? 'text-emerald-400' : state === 'error' || state === 'stalled' ? 'text-red-400' : 'text-blue-400';
+                const head = h && h.n ? `${btNum(h.n)} calls · hit ${btPct(h.hit_rate)} vs base ${btPct(h.base_rate)} · ${btPts(h.edge)} ${btVerdict(h.verdict)}` : '<span class="text-slate-500">—</span>';
+                const viewing = btData && btData.run_id === run.run_id;
+                return `<tr class="border-b border-slate-700/50 align-top">
+                    <td class="py-2 pr-3"><div class="font-mono text-xs ${viewing ? 'text-blue-400' : 'text-slate-300'}">${tlEsc(run.run_id)}</div><div class="text-xs text-slate-500">${tlEsc(c.label || '')}</div></td>
+                    <td class="py-2 pr-3 whitespace-nowrap">${tlEsc(m ? m.first_day : c.start)} → ${tlEsc(m ? m.last_day : c.end)}${m ? `<div class="text-xs text-slate-500">${btNum(m.n_days)} decision days</div>` : ''}</td>
+                    <td class="py-2 pr-3 text-xs text-slate-400 whitespace-nowrap">every ${c.step || 1}${c.step > 1 ? 'th' : ''} day<br>tape ${c.tape ? 'on' : 'off'}${m ? ` · engine ${tlEsc(m.engine_version)}` : ''}</td>
+                    <td class="py-2 pr-3 ${stateCls} whitespace-nowrap">${tlEsc(state)}${['queued', 'running'].includes(state) ? ` ${st.progress || 0}%` : ''}${st.error ? `<div class="text-xs text-red-400 max-w-xs whitespace-normal">${tlEsc(st.error)}</div>` : ''}</td>
+                    <td class="py-2 pr-3">${head}</td>
+                    <td class="py-2 whitespace-nowrap text-right">
+                        ${state === 'complete' ? `<button onclick="btView('${run.run_id}')" class="text-blue-400 hover:text-blue-300 mr-3">View</button><a href="${BT_API}/${run.run_id}/observations" class="text-slate-400 hover:text-white mr-3">CSV</a>` : ''}
+                        ${['queued', 'running'].includes(state) ? '' : `<button onclick="btDelete('${run.run_id}')" class="text-red-400 hover:text-red-300">Delete</button>`}
+                    </td></tr>`;
+            }).join('');
+        }
+
+        async function btStart() {
+            const msg = document.getElementById('bt-msg');
+            const btn = document.getElementById('bt-run-btn');
+            btn.disabled = true;
+            msg.className = 'text-sm mt-3 text-slate-400';
+            msg.textContent = 'Starting…';
+            try {
+                const r = await fetch(BT_API, {
+                    method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        start: document.getElementById('bt-start').value,
+                        end: document.getElementById('bt-end').value,
+                        step: parseInt(document.getElementById('bt-step').value, 10),
+                        tape: document.getElementById('bt-tape').checked,
+                        extra_rules: document.getElementById('bt-extra').checked,
+                        label: document.getElementById('bt-label').value.trim(),
+                    }),
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || r.statusText);
+                msg.textContent = '';
+                await btLoadRuns();
+                btPoll(d.run_id);
+            } catch (e) {
+                msg.className = 'text-sm mt-3 text-red-400';
+                msg.textContent = e.message;
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        function btPoll(runId) {
+            clearInterval(btPollTimer);
+            const box = document.getElementById('bt-active');
+            box.classList.remove('hidden');
+            const tick = async () => {
+                try {
+                    const r = await fetch(`${BT_API}/${runId}/status`, { credentials: 'same-origin' });
+                    const st = await r.json();
+                    document.getElementById('bt-active-msg').textContent = `${runId}: ${st.message || st.state}`;
+                    document.getElementById('bt-active-pct').textContent = `${st.progress || 0}%`;
+                    document.getElementById('bt-active-bar').style.width = `${st.progress || 0}%`;
+                    if (!['queued', 'running'].includes(st.state)) {
+                        clearInterval(btPollTimer);
+                        box.classList.add('hidden');
+                        await btLoadRuns();
+                        if (st.state === 'complete') btView(runId);
+                    }
+                } catch (e) { /* transient; keep polling */ }
+            };
+            tick();
+            btPollTimer = setInterval(tick, 3000);
+        }
+
+        async function btView(runId) {
+            const r = await fetch(`${BT_API}/${runId}`, { credentials: 'same-origin' });
+            const d = await r.json();
+            if (!r.ok || !d.summary) return;
+            btData = d.summary;
+            document.getElementById('bt-results').classList.remove('hidden');
+            btRenderRuns();
+            btRender();
+        }
+
+        async function btDelete(runId) {
+            if (!confirm(`Delete backtest ${runId}? Its results and observation file are removed permanently.`)) return;
+            const r = await fetch(`${BT_API}/${runId}`, { method: 'DELETE', credentials: 'same-origin' });
+            if (btData && btData.run_id === runId) { btData = null; document.getElementById('bt-results').classList.add('hidden'); }
+            if (!r.ok) { const d = await r.json().catch(() => ({})); alert(d.error || 'Delete failed'); }
+            btLoadRuns();
+        }
+
+        function btRender() {
+            if (!btData) return;
+            const S = btData;
+            const level = document.getElementById('bt-level').value;
+            const hzSel = document.getElementById('bt-hz');
+            hzSel.querySelector('option[value="life"]').disabled = level === 'daily';
+            if (level === 'daily' && hzSel.value === 'life') hzSel.value = 'nat';
+            const hz = hzSel.value;
+            const v = S.views[level][hz];
+            const hzLabel = (S.horizon_labels || {})[hz] || hz;
+            const c = S.config || {};
+            document.getElementById('bt-res-title').textContent = `Results · ${S.first_day} → ${S.last_day}`;
+            document.getElementById('bt-res-sub').textContent =
+                `${S.run_id} · ${btNum(S.n_days)} decision days (every ${c.step || 1}${c.step > 1 ? 'th' : ''}) · price tape ${c.tape ? 'on' : 'off'} · engine ${S.engine_version} · prices to ${S.price_last_date} · ${Math.round(S.elapsed_seconds || 0)}s`;
+
+            // Plain-English answer
+            const o = v.overall_published || {};
+            const conf = Object.fromEntries((v.by_confidence || []).map(r => [r.group, r]));
+            const cls = Object.fromEntries((v.by_output_class || []).map(r => [r.group, r]));
+            let ans = '';
+            if (o.n) {
+                ans += `Across <strong>${btNum(o.n)}</strong> published calls ${level === 'episode' ? '(each counted once)' : '(counted every day they were live)'}, measured over <strong>${tlEsc(hzLabel)}</strong>, `
+                    + `the engine was right <strong>${btPct(o.hit_rate)}</strong> of the time. Calling the same direction on the same instruments on an arbitrary day would have been right `
+                    + `<strong>${btPct(o.base_rate)}</strong> of the time. Edge <strong>${btPts(o.edge)}</strong>${o.edge_ci && o.edge_ci[0] != null ? ` (95% range ${btCi(o.edge_ci)} pts)` : ''}: ${btVerdict(o.verdict)}`;
+                const confBits = ['HIGH', 'MEDIUM', 'LOW'].filter(k => conf[k] && conf[k].n).map(k => `${k} ${btPct(conf[k].hit_rate)} (base ${btPct(conf[k].base_rate)}, n=${btNum(conf[k].n)})`);
+                if (confBits.length) ans += `<br><span class="text-slate-400">By stated confidence:</span> ${confBits.join(' · ')}.`;
+                if (cls.suppressed && cls.suppressed.n && cls.crystal_ball && cls.crystal_ball.n) {
+                    ans += `<br><span class="text-slate-400">Does the engine's filtering help?</span> Crystal-ball calls hit ${btPct(cls.crystal_ball.hit_rate)} (edge ${btPts(cls.crystal_ball.edge)}); calls it suppressed hit ${btPct(cls.suppressed.hit_rate)} (edge ${btPts(cls.suppressed.edge)}).`;
+                }
+                if (o.momentum_hit_rate != null) ans += `<br><span class="text-slate-400">Free comparator:</span> a 20-day momentum rule was right ${btPct(o.momentum_hit_rate)} of the time on the same calls.`;
+            } else {
+                ans = 'No published calls have a matured outcome at this horizon.';
+            }
+            document.getElementById('bt-answer').innerHTML = ans;
+
+            // Cards
+            const card = (label, value, sub) => `<div class="p-4 rounded-xl bg-slate-900/50 border border-slate-700"><div class="text-xs text-slate-400">${label}</div><div class="text-2xl font-bold mt-1">${value}</div><div class="text-xs text-slate-500 mt-1">${sub || ''}</div></div>`;
+            document.getElementById('bt-cards').innerHTML = [
+                card('Published calls scored', btNum(o.n), level === 'episode' ? 'episodes, counted once' : 'overlapping daily rows'),
+                card('Hit rate', btPct(o.hit_rate), o.hit_ci && o.hit_ci[0] != null ? `95%: ${btCi(o.hit_ci)}` : ''),
+                card('Base rate', btPct(o.base_rate), 'same instruments, same direction'),
+                card('Edge', btPts(o.edge), btVerdict(o.verdict)),
+                card('vs Nifty (equity calls)', btPct(o.rel_hit_rate), o.rel_n ? `edge ${btPts(o.rel_edge)} · n=${btNum(o.rel_n)}` : 'no equity calls'),
+            ].join('');
+
+            // Tables
+            const T = [];
+            T.push(btTable('Does stated confidence mean anything?', 'Published calls by the engine\'s confidence band. If confidence carried information, HIGH would beat MEDIUM would beat LOW.', v.by_confidence));
+            T.push(btTable('Does the engine\'s filtering help?', 'All calls by output class. Suppressed calls were never published, so they are the control group: if they score as well as crystal-ball calls, the filter adds nothing.', v.by_output_class, { labels: BT_CLASS_LABEL }));
+            T.push(btTable('By market type', 'Published calls. The engine makes no scorable currency or macro-indicator calls; those in the report come from the AI model.', v.by_market_type));
+            T.push(btTable('By equity sector', 'Published calls, Indian equities plus commodity groups.', v.by_sector));
+            if (v.by_confidence_and_market) T.push(btTable('Confidence × market type', 'Published calls.', v.by_confidence_and_market));
+            T.push(btTable('By rulebook rule', 'Which generator produced the call: these are the rules to keep, fix or drop.', v.by_rule));
+            T.push(btTable('By driving planet', '', v.by_driver));
+            T.push(btTable('By dasha gate (Stage 0)', 'AMPLIFY = driver is the mahadasha/antardasha lord; FAIL = counter-dasha.', v.by_gate));
+            T.push(btTable('By direction', 'If UP calls only look good because markets rise, their edge will be near zero.', v.by_direction));
+            T.push(btTable('By mapping quality', 'direct = the target is the instrument; proxy = related index or single stock; basket = equal-weight stocks (survivorship risk).', v.by_quality));
+            T.push(btTable('By year', 'Stability over time. An edge that lives in one or two years is luck, not skill.', v.by_year));
+            T.push(btTable('By instrument', '', v.by_instrument));
+            T.push(btCalibration(v.calibration));
+            document.getElementById('bt-tables').innerHTML = T.join('');
+            btCoverage(S.coverage);
+        }
+
+        function btTable(title, subtitle, rows, opts = {}) {
+            if (!rows || !rows.length) return '';
+            const labels = opts.labels || {};
+            const body = rows.map(r => `<tr class="border-b border-slate-700/50">
+                <td class="py-2 pr-3">${tlEsc(labels[r.group] || r.group)}</td>
+                <td class="py-2 pr-3 text-right tabular-nums">${btNum(r.n)}</td>
+                <td class="py-2 pr-3 text-right tabular-nums">${btPct(r.hit_rate)}</td>
+                <td class="py-2 pr-3 text-right tabular-nums text-slate-400">${btPct(r.base_rate)}</td>
+                <td class="py-2 pr-3 text-right tabular-nums whitespace-nowrap">${btPts(r.edge)}<div class="text-xs text-slate-500">${btCi(r.edge_ci)}</div></td>
+                <td class="py-2 pr-3">${btVerdict(r.verdict)}</td>
+                <td class="py-2 pr-3 text-right tabular-nums">${r.avg_dir_return_pct == null ? '—' : (r.avg_dir_return_pct >= 0 ? '+' : '−') + Math.abs(r.avg_dir_return_pct).toFixed(2) + '%'}</td>
+                <td class="py-2 pr-3 text-right tabular-nums whitespace-nowrap">${r.rel_n ? `${btPct(r.rel_hit_rate)} <span class="text-xs text-slate-500">${btPts(r.rel_edge)}</span>` : '—'}</td>
+                <td class="py-2 text-right tabular-nums text-slate-400">${btPct(r.momentum_hit_rate)}</td>
+            </tr>`).join('');
+            return `<div><h3 class="font-semibold">${tlEsc(title)}</h3>${subtitle ? `<p class="text-xs text-slate-400 mt-0.5 mb-2">${tlEsc(subtitle)}</p>` : '<div class="mb-2"></div>'}
+                <div class="overflow-x-auto"><table class="w-full text-sm" style="min-width:52rem">
+                <thead><tr class="text-left text-slate-400 border-b border-slate-700 text-xs">
+                    <th class="py-2 pr-3 font-medium">Group</th><th class="py-2 pr-3 font-medium text-right">Calls</th>
+                    <th class="py-2 pr-3 font-medium text-right">Hit rate</th><th class="py-2 pr-3 font-medium text-right">Base rate</th>
+                    <th class="py-2 pr-3 font-medium text-right">Edge (95% range)</th><th class="py-2 pr-3 font-medium">Verdict</th>
+                    <th class="py-2 pr-3 font-medium text-right">Avg move in called direction</th><th class="py-2 pr-3 font-medium text-right">vs Nifty hit / edge</th>
+                    <th class="py-2 font-medium text-right">Momentum hit</th></tr></thead>
+                <tbody>${body}</tbody></table></div></div>`;
+        }
+
+        function btCalibration(rows) {
+            if (!rows || !rows.length) return '';
+            const body = rows.map(r => `<tr class="border-b border-slate-700/50">
+                <td class="py-2 pr-3">${tlEsc(r.bucket)}</td><td class="py-2 pr-3 text-right tabular-nums">${btNum(r.n)}</td>
+                <td class="py-2 pr-3 text-right tabular-nums">${btPct(r.stated)}</td><td class="py-2 pr-3 text-right tabular-nums">${btPct(r.realised)}</td>
+                <td class="py-2 text-right tabular-nums text-slate-400">${btPct(r.base_rate)}</td></tr>`).join('');
+            return `<div><h3 class="font-semibold">Calibration: stated probability vs what happened</h3>
+                <p class="text-xs text-slate-400 mt-0.5 mb-2">A well-calibrated engine's 80% calls come true about 80% of the time. Published calls.</p>
+                <div class="overflow-x-auto"><table class="w-full text-sm" style="min-width:32rem"><thead><tr class="text-left text-slate-400 border-b border-slate-700 text-xs">
+                <th class="py-2 pr-3 font-medium">Stated probability</th><th class="py-2 pr-3 font-medium text-right">Calls</th>
+                <th class="py-2 pr-3 font-medium text-right">Average stated</th><th class="py-2 pr-3 font-medium text-right">Came true</th>
+                <th class="py-2 font-medium text-right">Base rate</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
+        }
+
+        function btCoverage(cov) {
+            const el = document.getElementById('bt-coverage');
+            if (!cov || !cov.episodes_total) { el.innerHTML = ''; return; }
+            const pctOf = (a, b) => b ? ` (${(100 * a / b).toFixed(0)}%)` : '';
+            const mt = (cov.by_market_type || []).map(r => `<tr class="border-b border-slate-700/50"><td class="py-1.5 pr-3">${tlEsc(r.market_type)}</td><td class="py-1.5 pr-3 text-slate-400">${tlEsc(r.quality)}</td><td class="py-1.5 text-right tabular-nums">${btNum(r.episodes)}</td></tr>`).join('');
+            const um = (cov.top_unmapped || []).map(r => `<tr class="border-b border-slate-700/50"><td class="py-1.5 pr-3">${tlEsc(r.target)}</td><td class="py-1.5 pr-3 text-slate-400">${tlEsc(r.target_class)}</td><td class="py-1.5 pr-3 text-slate-500 text-xs">${tlEsc(r.mapping_note)}</td><td class="py-1.5 text-right tabular-nums">${btNum(r.episodes)}</td></tr>`).join('');
+            el.innerHTML = `<p class="text-slate-300 mb-3">The engine produced <strong>${btNum(cov.episodes_total)}</strong> distinct calls (episodes), of which <strong>${btNum(cov.episodes_published)}</strong> were published.
+                <strong>${btNum(cov.episodes_scorable)}</strong>${pctOf(cov.episodes_scorable, cov.episodes_total)} map to a price series; ${btNum(cov.episodes_published_scorable)} of the published ones do.
+                Region and country calls (Indian states, eclipse geopolitics) can't be scored against prices. A typical call stays live for ${btNum(cov.median_episode_days)} decision day(s).</p>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="overflow-x-auto"><h3 class="font-semibold mb-2">Calls by market type</h3><table class="w-full text-sm"><thead><tr class="text-left text-slate-400 border-b border-slate-700 text-xs"><th class="py-1.5 pr-3 font-medium">Market type</th><th class="py-1.5 pr-3 font-medium">Mapping</th><th class="py-1.5 font-medium text-right">Episodes</th></tr></thead><tbody>${mt}</tbody></table></div>
+                <div class="overflow-x-auto"><h3 class="font-semibold mb-2">Most frequent unpriceable targets</h3><table class="w-full text-sm" style="min-width:30rem"><thead><tr class="text-left text-slate-400 border-b border-slate-700 text-xs"><th class="py-1.5 pr-3 font-medium">Target</th><th class="py-1.5 pr-3 font-medium">Class</th><th class="py-1.5 pr-3 font-medium">Why</th><th class="py-1.5 font-medium text-right">Episodes</th></tr></thead><tbody>${um}</tbody></table></div>
+                </div>`;
+        }
 
         // =====================================================================
         // Trendlyne account pool

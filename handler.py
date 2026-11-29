@@ -13066,6 +13066,11 @@ register_cosmic_routes(app, call_openai_api, call_perplexity_api, call_perplexit
 from agents.cosmic_micro_agent import register_cosmic_micro_routes
 register_cosmic_micro_routes(app, call_openai_api, get_any_cache, get_analysis_for_ticker)
 
+# Cosmic engine backtest (admin only): replays the deterministic engine over past dates and scores
+# its calls. Each run is a separate worker process. See agents/cosmic_backtest/.
+from agents.cosmic_backtest.routes import register_cosmic_backtest_routes
+register_cosmic_backtest_routes(app, check_admin_auth)
+
 # Register Financial Document Summarizer Agent routes
 from agents.document_summarizer_agent import register_doc_summarizer_routes
 register_doc_summarizer_routes(app, call_openai_api)

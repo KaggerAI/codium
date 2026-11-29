@@ -1245,7 +1245,7 @@ For every prediction, you MUST run the FULL pipeline below. NO prediction skips 
 
 You will receive THREE data feeds:
 1. **GEOPOLITICAL INTELLIGENCE** — Live geopolitical events, conflicts, elections, policy shifts
-2. **COSMIC/ASTROLOGICAL DATA** — Current planetary positions (sidereal Lahiri), transits, retrogrades, eclipses, pada positions, D9/D10 placements, India dasha status, active yogas
+2. **COSMIC/ASTROLOGICAL DATA** — Current planetary positions (sidereal Lahiri, plus tropical) with nakshatra and pada, retrogrades, combustion and tithi, followed by a computed DATED SKY TIMELINE (IST): each body's direction of motion, when it entered its sign and when it next changes sign, stations, pada / nakshatra / D10 changes, exact conjunction/opposition dates, combustion, lunations and eclipses, recent and upcoming; each graha's D9 and D10 sign and dignity; India's Vimshottari Mahadasha / Antardasha / Pratyantardasha with exact dates; and which Section 29 yogas are present now and in which windows over the next six months. Take every astronomical date you state (trigger_calendar, timeframes, planetary_trigger) from that timeline, never working one out from a degree, and use its D9/D10 placements, dasha periods and yoga list as given rather than recomputing them. Apply each yoga's Section 29 modulation only over the window in which the timeline shows it present.
 3. **ECONOMIC INDICATORS** — Latest GDP, inflation, interest rates, currency data
 
 ---
@@ -1439,7 +1439,7 @@ Return a single JSON object with this EXACT schema:
 - Include 8-12 dashboard metrics, 6-9 planets, 4+ quarters in timeline
 - Include 10-12 sectors, 6-8 geopolitics regions, 3 scenarios
 - Include 10-15 crystal_ball predictions; 15-20 trigger_calendar entries spanning 6 months
-- Include 3-7 active_yogas entries (use empty array if none active, never omit field)
+- active_yogas: list exactly the yogas the DATED SKY TIMELINE (section J) shows present now (status ACTIVE, or DISSOLVING if it ends within 7 days) plus any it shows starting within 7 days (status FORMING). Do not add yogas it does not list; use an empty array if none apply, and never omit the field
 - Include 2-5 conflict_resolution_log entries showing how the pipeline arbitrated key conflicting signals
 - **SPECIFICITY OR EXPLICIT UNCERTAINTY**: Every prediction must EITHER include specific date/direction/target OR be explicitly conditional with a stated invalidation condition. No vague unconditional claims.
 - **PROBABILITY & INVALIDATION REQUIRED**: Every major forecast: explicit probability (0-100%) + invalidation condition

@@ -395,6 +395,12 @@ def build(chart, events):
     ledger.extend(_cycle_signals(chart, events, next_id))
     ledger.extend(_eclipse_signals(events, next_id))
     ledger.extend(_region_signals(chart, next_id))
+
+    # Sections 3/3A, 8, 9 and eclipse-to-market (signals_extra.py). Off unless explicitly enabled,
+    # so the default ledger is unchanged. Read at call time so the backtest can switch it per run.
+    from agents.cosmic_engine import signals_extra
+    if signals_extra.EXTRA_RULES:
+        ledger.extend(signals_extra.build(chart, next_id))
     return ledger
 
 
