@@ -421,8 +421,8 @@ def _series_cagr(series: dict, by_fy: dict, cfy: int) -> dict | None:
     return {"cagr": _r(val, 1), "span": f"{fy_label(base_y)}-{fy_label(end_y)}E", "basis": "estimates"}
 
 
-_MONTHS = {m: i for i, m in enumerate(
-    ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+# Distinct name: parse_fy() uses the _MONTHS list above; rebinding _MONTHS here broke it.
+_MONTH_NUM = {m: i for i, m in enumerate(_MONTHS, 1)}
 _MONTH_NAMES = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
@@ -433,7 +433,7 @@ def _parse_month_year(text: str) -> tuple[int, int] | None:
     if not m:
         return None
     yr = int(m.group(2))
-    return (yr + 2000 if yr < 100 else yr), _MONTHS[m.group(1)]
+    return (yr + 2000 if yr < 100 else yr), _MONTH_NUM[m.group(1)]
 
 
 def _target_by(ext: dict, date_iso: str, technical: bool) -> dict | None:
