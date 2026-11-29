@@ -5484,7 +5484,7 @@ def call_openai_background(messages, model="gpt-5.4", reasoning_effort=None, dea
                        f"{getattr(resp, 'error', None) or getattr(resp, 'incomplete_details', None)}")
 
 
-def call_openai_api(messages, model="gpt-5.4-mini", expect_json_format_flag=False, temperature=1, timeout=180, max_tokens=None, use_streaming=False, reasoning_effort=None, progress_callback=None, background=False):
+def call_openai_api(messages, model="gpt-5.4-mini", expect_json_format_flag=False, temperature=1, timeout=180, max_tokens=None, use_streaming=False, reasoning_effort=None, progress_callback=None, background=False, poll_interval=10):
     """
     Call OpenAI API with configurable timeout.
     Default timeout is 180 seconds (3 minutes) for slower models like gpt-5.4-mini.
@@ -5508,11 +5508,12 @@ def call_openai_api(messages, model="gpt-5.4-mini", expect_json_format_flag=Fals
 
     background=True hands the call to call_openai_background, with timeout as its overall
     deadline. Use it for calls that reason silently for minutes; temperature, max_tokens and
-    progress_callback are ignored on that path.
+    progress_callback are ignored on that path. poll_interval (background only) is the seconds
+    between status checks; lower it for interactive calls, where it adds directly to the wait.
     """
     if background:
         return call_openai_background(messages, model=model, reasoning_effort=reasoning_effort,
-                                      deadline=timeout)
+                                      deadline=timeout, poll_interval=poll_interval)
 
     if not openai.api_key:
         raise ValueError("OpenAI API key is not configured.")

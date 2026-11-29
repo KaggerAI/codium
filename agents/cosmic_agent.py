@@ -31,7 +31,7 @@ from agents.base import (
     store_latest_result, get_latest_result, cosmic_model_config,
 )
 from agents.prompts.cosmic_prompts import (
-    COSMIC_SYNTHESIS_PROMPT, COSMIC_CHAT_PROMPT,
+    COSMIC_SYNTHESIS_PROMPT, COSMIC_CHAT_PROMPT, COSMIC_CHAT_RULEBOOK_EXCERPT,
     COSMIC_PDF_AUGMENTATION_TEXT,
     COSMIC_GEOPOLITICAL_QUERY, COSMIC_ECONOMIC_QUERY,
 )
@@ -612,9 +612,36 @@ def register_cosmic_routes(
     # =================================================================
     # POST /agent/cosmic/chat
     # =================================================================
+    # The chat runs as a job the page polls, for the same reason the report does. With the full
+    # rulebook in its prompt (~200k chars) an answer took minutes and outlived Azure's 230s
+    # front-end limit, which handed the browser an empty body ("Unexpected end of JSON input").
+    # The rulebook is out of the chat again (see below), which brings answers back to well under
+    # a minute, but a job keeps a slow answer from ever hitting that limit. The OpenAI call uses
+    # background mode, so the Azure SNAT idle drop can't hit it either, and polls it every 2s
+    # rather than the default 10s, which would add up to 10s to every answer.
+    COSMIC_CHAT_DEADLINE = 900  # seconds; the OpenAI job is cancelled and the chat fails visibly
+
+    def _run_cosmic_chat(job_id, messages):
+        try:
+            answer = call_openai_api_fn(
+                messages,
+                model=COSMIC_SYNTHESIS_MODEL,
+                timeout=COSMIC_CHAT_DEADLINE,
+                reasoning_effort=COSMIC_REASONING_EFFORT,
+                background=True,
+                poll_interval=2,
+            )
+            if not (answer or "").strip():
+                raise RuntimeError("The model returned an empty answer. Please ask again.")
+            update_agent_job(job_id, {"status": "complete", "result": {"answer": answer}})
+        except Exception as e:
+            print(f"COSMIC_AGENT_CHAT ERROR: {e}", file=sys.stderr)
+            traceback.print_exc(file=sys.stderr)
+            update_agent_job(job_id, {"status": "error", "error": str(e)})
+
     @app.route("/agent/cosmic/chat", methods=["POST"])
     def agent_cosmic_chat():
-        """Chat about the completed cosmic analysis."""
+        """Start a chat answer about the completed cosmic analysis; returns a job_id to poll."""
         try:
             data = request.get_json(force=True)
             question = data.get("question", "").strip()
@@ -629,11 +656,15 @@ def register_cosmic_routes(
             astro_ctx = data.get("astro_context", "Not available")
             economic_ctx = data.get("economic_context", "Not available")
 
-            # The chat is told to apply Section 30 and cite rulebook sections, so it needs the
-            # rulebook itself. It comes first in the prompt (after one static line), so OpenAI's
-            # prompt caching can reuse it across messages.
+            # Not the full rulebook. Adding all 89k chars of it (2026-11-29) took answers from
+            # 20-30s to several minutes: it doubled the prompt and had the model re-run Section 30
+            # for every question. Published predictions don't need it, since each carries its
+            # score_trace. The chat gets only Sections 20 and 25 (~20k chars), the lookup tables
+            # for a sector the report doesn't cover, which it answers as an unscored view.
+            # The system prompt is identical for every question about one report, so OpenAI's
+            # prompt caching covers it from the second question on.
             chat_prompt = COSMIC_CHAT_PROMPT.format(
-                pdf_augmentation=COSMIC_PDF_AUGMENTATION_TEXT,
+                rulebook_excerpt=COSMIC_CHAT_RULEBOOK_EXCERPT,
                 analysis=analysis_context[:40000],
                 geopolitical_context=geopolitical_ctx[:15000],
                 # Positions (~2k) + dated sky timeline (~30k with D9/D10, dasha, yogas and the
@@ -647,20 +678,37 @@ def register_cosmic_routes(
                 {"role": "user", "content": question},
             ]
 
-            answer = call_openai_api_fn(
-                messages,
-                model=COSMIC_SYNTHESIS_MODEL,
-                temperature=1,
-                timeout=180,
-                reasoning_effort=COSMIC_REASONING_EFFORT,
-            )
+            job_id = create_agent_job("cosmic_chat", "chat")
+            threading.Thread(target=_run_cosmic_chat, args=(job_id, messages), daemon=True,
+                             name=f"cosmic-chat-{job_id[:8]}").start()
 
-            return jsonify({"answer": answer, "status": "success"})
+            return jsonify({"job_id": job_id, "status": "processing"})
 
         except Exception as e:
             print(f"COSMIC_AGENT_CHAT ERROR: {e}", file=sys.stderr)
             traceback.print_exc(file=sys.stderr)
             return jsonify({"error": str(e)}), 500
+
+    # =================================================================
+    # GET /agent/cosmic/chat/<job_id>/status
+    # =================================================================
+    @app.route("/agent/cosmic/chat/<job_id>/status", methods=["GET"])
+    def agent_cosmic_chat_status(job_id):
+        """Poll endpoint for a chat answer. Always answers with JSON."""
+        try:
+            job = get_agent_job(job_id)
+            if not job:
+                return jsonify({"status": "error", "error": "Chat job not found or expired"}), 404
+            if job["status"] == "processing":
+                return jsonify({"status": "processing",
+                                "elapsed_seconds": int(time.time() - job["started_at"])})
+            if job["status"] == "complete":
+                return jsonify({"status": "complete", "answer": (job.get("result") or {}).get("answer", "")})
+            return jsonify({"status": "error", "error": job.get("error") or "Chat failed"})
+        except Exception as e:
+            print(f"COSMIC_AGENT_CHAT_STATUS ERROR: {e}", file=sys.stderr)
+            traceback.print_exc(file=sys.stderr)
+            return jsonify({"status": "error", "error": f"Status check failed: {str(e)}"}), 500
 
     # =================================================================
     # GET /agent/cosmic/latest

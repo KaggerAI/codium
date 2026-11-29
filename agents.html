@@ -9221,8 +9221,56 @@
             messagesDiv.innerHTML += `<div class="chat-message user"><div class="chat-bubble">${question.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div></div>`;
             input.value = '';
             const typingId = 'cosmic-typing-' + Date.now();
-            messagesDiv.innerHTML += `<div class="chat-message assistant" id="${typingId}"><div class="chat-bubble"><span class="spinner" style="display:inline-block;width:14px;height:14px;"></span> Thinking...</div></div>`;
+            messagesDiv.innerHTML += `<div class="chat-message assistant" id="${typingId}"><div class="chat-bubble"><span class="spinner" style="display:inline-block;width:14px;height:14px;"></span> Thinking... <span class="cosmic-chat-elapsed" style="color:var(--text-muted);"></span></div></div>`;
             messagesDiv.scrollTop = messagesDiv.scrollHeight;
+
+            // The answer is produced by a server-side job (it reasons for minutes over the
+            // rulebook, past Azure's 230s request limit), so start it, then poll for it.
+            const startedAt = Date.now();
+            const elapsedTimer = setInterval(() => {
+                const span = document.querySelector(`#${typingId} .cosmic-chat-elapsed`);
+                if (!span) return;
+                const s = Math.floor((Date.now() - startedAt) / 1000);
+                span.textContent = s >= 60 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s` : `${s}s`;
+            }, 1000);
+            let pollErrors = 0;
+
+            // Read the body as text and parse it ourselves: a proxy 502/504 has an empty or
+            // HTML body, which r.json() turns into "Unexpected end of JSON input".
+            const readJson = r => r.text().then(text => {
+                let data = null;
+                if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
+                return { ok: r.ok, httpStatus: r.status, data };
+            });
+            const finish = (html, isError) => {
+                clearInterval(elapsedTimer);
+                const el = document.getElementById(typingId); if (el) el.remove();
+                const style = isError ? ' style="color:var(--accent-red);"' : '';
+                messagesDiv.innerHTML += `<div class="chat-message assistant"><div class="chat-bubble"${style}>${html}</div></div>`;
+                messagesDiv.scrollTop = messagesDiv.scrollHeight;
+            };
+            const showAnswer = answer => finish(marked.parse(answer), false);
+            const showError = msg => finish(escapeHtml(msg), true);
+
+            const poll = jobId => {
+                fetch(`/agent/cosmic/chat/${jobId}/status`)
+                    .then(readJson)
+                    .then(({ ok, httpStatus, data }) => {
+                        if (!data || (!ok && !data.status)) {
+                            if (++pollErrors <= COSMIC_MAX_POLL_ERRORS) { setTimeout(() => poll(jobId), 3000); return; }
+                            showError(`Polling error: server returned ${ok ? 'an unreadable' : 'HTTP ' + httpStatus} response`);
+                            return;
+                        }
+                        pollErrors = 0;
+                        if (data.status === 'processing') setTimeout(() => poll(jobId), 2000);
+                        else if (data.status === 'complete' && data.answer) showAnswer(data.answer);
+                        else showError('Error: ' + (data.error || 'No response'));
+                    })
+                    .catch(err => {
+                        if (++pollErrors <= COSMIC_MAX_POLL_ERRORS) { setTimeout(() => poll(jobId), 3000); return; }
+                        showError('Network error: ' + err.message);
+                    });
+            };
 
             fetch('/agent/cosmic/chat', {
                 method: 'POST',
@@ -9235,18 +9283,14 @@
                     economic_context: currentCosmicData.economic_context || '',
                 })
             })
-                .then(r => r.json())
-                .then(data => {
-                    const el = document.getElementById(typingId); if (el) el.remove();
-                    if (data.answer) messagesDiv.innerHTML += `<div class="chat-message assistant"><div class="chat-bubble">${marked.parse(data.answer)}</div></div>`;
-                    else messagesDiv.innerHTML += `<div class="chat-message assistant"><div class="chat-bubble" style="color:var(--accent-red);">Error: ${data.error || 'No response'}</div></div>`;
-                    messagesDiv.scrollTop = messagesDiv.scrollHeight;
+                .then(readJson)
+                .then(({ ok, httpStatus, data }) => {
+                    if (data && data.job_id) poll(data.job_id);
+                    else if (data && data.answer) showAnswer(data.answer);
+                    else if (data && data.error) showError('Error: ' + data.error);
+                    else showError(`Error: server returned ${ok ? 'an unreadable' : 'HTTP ' + httpStatus} response`);
                 })
-                .catch(err => {
-                    const el = document.getElementById(typingId); if (el) el.remove();
-                    messagesDiv.innerHTML += `<div class="chat-message assistant"><div class="chat-bubble" style="color:var(--accent-red);">Network error: ${err.message}</div></div>`;
-                    messagesDiv.scrollTop = messagesDiv.scrollHeight;
-                });
+                .catch(err => showError('Network error: ' + err.message));
         }
 
         // =====================================================

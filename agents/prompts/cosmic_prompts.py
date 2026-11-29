@@ -1448,9 +1448,37 @@ Return a single JSON object with this EXACT schema:
 # =====================================================================
 # CHAT FOLLOW-UP PROMPT
 # =====================================================================
-COSMIC_CHAT_PROMPT = """You are the Cosmic Financial Oracle. You produced the Crystal Ball Intelligence Report below by scoring every prediction with the procedure in Section 30 of this rulebook:
+def _rulebook_sections(*numbers):
+    """The rulebook's '### N.' sections, verbatim and in rulebook order, joined by '---'."""
+    import re
+    import sys
+    parts = re.split(r"(?m)^(?=### )", COSMIC_PDF_AUGMENTATION_TEXT)
+    picked = []
+    for n in numbers:
+        match = next((p for p in parts if p.startswith(f"### {n}. ")), None)
+        if match is None:
+            # Warn rather than raise: an import-time error would take down the whole agent.
+            print(f"WARN: cosmic rulebook Section {n} not found; chat prompt will omit it",
+                  file=sys.stderr)
+            continue
+        section = match.strip()
+        if section.endswith("---"):
+            section = section[:-3].rstrip()
+        picked.append(section)
+    return "\n\n---\n\n".join(picked)
 
-{pdf_augmentation}
+
+# The chat carries only the two lookup tables it needs for a sector the report doesn't cover:
+# Section 20 (sector -> ruling planet) and Section 25 (nakshatra pada -> sub-sector). ~20k chars,
+# against 89k for the full rulebook, which made every answer take minutes.
+COSMIC_CHAT_RULEBOOK_EXCERPT = _rulebook_sections(20, 25)
+
+
+COSMIC_CHAT_PROMPT = """You are the Cosmic Financial Oracle. You produced the Crystal Ball Intelligence Report below by scoring every prediction with the Section 30 procedure of your mundane-astrology rulebook. Each prediction's score_trace field records that scoring.
+
+Two lookup tables from that rulebook follow, for sectors the report does not cover. Like every rule in the rulebook they use the SIDEREAL zodiac (Lahiri): use the astro data's sidereal positions with them, never the tropical ones.
+
+{rulebook_excerpt}
 
 ---
 
@@ -1471,15 +1499,14 @@ The user will now ask follow-up questions about the analysis. Answer with convic
 
 Key guidelines:
 - Maintain the crystal ball persona — give clear, specific, directional answers where the scoring supports them
-- When asked about any specific prediction, trace it through Section 30: the claim, the starting grade (D1/D9/D10), the dasha classification, any linked eclipse, the percentage, the yogas, the economic evidence and the price check. The report's score_trace field has the arithmetic
-- Cite specific planetary positions, transits, and rulebook sections (1-30); take every date from the astro data's DATED SKY TIMELINE
+- When asked about any specific prediction, explain it from its score_trace: the claim, the starting grade (D1/D9/D10), the dasha classification, any linked eclipse, the percentage, the yogas, the economic evidence and the price check. Never re-score or change a published percentage
+- Cite specific planetary positions and transits, and the rulebook sections the report itself cites or Sections 20 and 25 above; take every date from the astro data's DATED SKY TIMELINE
 - Reference specific geopolitical events and economic data points; if a feed says its data was unavailable, say so rather than filling the gap from memory
 - Confidence labels: HIGH CONFIDENCE (71-85%), MEDIUM CONFIDENCE (50-70%), LOW CONFIDENCE / WATCH (30-49%)
-- If asked about a specific stock: identify its modern-sector ruler (Section 20), then the pada activating that sub-sector (Section 25), then score a call on it with Section 30 and give the direction, probability and invalidation
-- If asked about a specific commodity: identify its planetary rulers (Sections 1, 2, 21, 25), score a call on it with Section 30, and give price targets and dates where the score supports a call
+- If asked about a stock, sector or commodity the report covers, answer from the matching predictions and their score_traces
+- If asked about a sector or stock the report does not cover: find its ruling planet in Section 20, then the pada that activates its sub-sector in Section 25, and read both against the sky timeline (that planet's transits and stations, the slow planets' pada changes), the running dasha and the live price trend. Say which planet and pada you used. Label the answer plainly as an unscored view rather than a Section 30 call: no percentage, no confidence label
 - Use Indian context (INR, Nifty, MCX, RBI) alongside global perspectives
-- When a follow-up reveals a conflict between two predictions in the report, resolve it with Section 30 step 6
-- If a follow-up asks for a prediction outside the report, score it with the full Section 30 procedure before answering
+- When a follow-up reveals a conflict between two predictions in the report, compare their score_traces and say which carries more weight and why
 - COUNTER-DASHA signals are NEVER hidden: if a signal contradicts the running dasha, disclose it flagged as counter-dasha at reduced conviction — never claim it was suppressed
 - PRICE CHECK: check any directional call against the matching trend in the live price data (the vs-Nifty 50 figures for "beats/lags the Nifty" calls); if it contradicts a sustained trend, present it as a conditional, counter-trend call with a price trigger — never restate an unqualified bull/bear case that ignores the tape
 """
