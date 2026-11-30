@@ -241,6 +241,29 @@ def _screener_standing(ticker: str) -> dict | None:
     }
 
 
+def stale_call_reason(target, cmp, report_date: datetime.date | None, fy_labels: list) -> str | None:
+    """Why a press-reported call cannot be a note from report_date, or None if it can.
+
+    Search results resurface years-old articles under fresh dates, so a news-sourced call is
+    checked against two things an old note cannot fake:
+      - its forward years: a note values the stock on the current or coming fiscal years, so
+        figures that all end before the year preceding the note's own fiscal year (FY22E on an
+        Oct 2026 note) belong to an older note;
+      - today's price: a target under 40% or over 3x the CMP is not a live call.
+    """
+    tp, px = _f(target), _f(cmp)
+    if tp and px:
+        ratio = tp / px
+        if ratio < 0.4 or ratio > 3:
+            return f"target Rs {tp:,.0f} is {ratio * 100:.0f}% of today's price"
+    years = [p[1] for p in (parse_fy(l) for l in fy_labels or [] if l) if p and p[0] == "FY" and not p[2]]
+    if years:
+        on = report_date or datetime.date.today()
+        if max(years) < current_fy(on) - 1:
+            return f"valued on {fy_label(max(years))} figures, too old for a {on:%b %Y} note"
+    return None
+
+
 def _quarter_label(d: datetime.date) -> str:
     """Indian fiscal quarter: Sep 2026 -> 'Q2 FY27'."""
     fy = d.year + 1 if d.month >= 4 else d.year

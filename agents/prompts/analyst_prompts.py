@@ -267,6 +267,8 @@ ANALYST_ARTICLE_EXTRACTION_PROMPT = """You are a meticulous equity-research data
 Extract what these articles say ABOUT {brokerage}'S VIEW ON {company_name} into the JSON schema. Rules:
 - Use ONLY facts the articles attribute to {brokerage}. Articles often quote several brokerages or other companies: ignore everything not attributed to {brokerage}'s note on {company_name}.
 - Copy numbers exactly; never estimate. Use null / [] when the articles don't say.
+- If the articles report more than one note by {brokerage} on {company_name}, extract only the MOST RECENT note (each source shows its publication date) and ignore figures from its older notes.
+- A target raised / cut "to X from Y": X is target_price, Y is previous_target_price.
 - Money in INR crore; EPS in rupees; percentages as plain numbers.
 - fiscal_year labels like "FY28E" (Indian April-March years). If the articles give a P/E "at the current price" for a year, put it in estimates[].pe_reported for that year.
 - Valuation: e.g. "40 times September 2028 EPS" -> method "P/E", multiple 40, metric "EPS", basis_year "Sep-28E".
@@ -297,7 +299,7 @@ RULES
 2. Only calls published within the last {months} months. Take the date from the article's "Published Date" metadata or the text; if no date can be established, skip the call.
 3. One entry per brokerage: keep its MOST RECENT call. Use the brokerage's common name (e.g. "Morgan Stanley", "Jefferies", "Kotak Institutional Equities", "Nuvama").
 4. Do NOT include these brokerages (their full reports are already covered separately): {exclude}.
-5. Copy numbers exactly; target_price is a plain number in rupees. Use null for anything not stated. Never invent valuation multiples or estimates.
+5. Copy numbers exactly; target_price is a plain number in rupees. Use null for anything not stated. Never invent valuation multiples or estimates. When a target is raised / cut "to X from Y", X is target_price and Y is previous_target_price.
 5b. Only SEBI-registered brokerages / institutional research houses count. Ignore price-forecast blogs, algorithmic "share price target 2026" pages, tip sites, influencers and the stock-screening sites themselves.
 6. `origin` = "Global" for foreign research houses (Morgan Stanley, Goldman Sachs, JPMorgan, Jefferies, CLSA, Nomura, Macquarie, UBS, Citi, HSBC, BofA, Bernstein, Investec, etc.), else "Domestic".
 7. source_url must be the EXACT URL of the search result the call came from.

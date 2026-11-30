@@ -66,8 +66,9 @@ RESULT_VERSION = 5          # 5: headwinds, target-by date, in-depth write-up
 MAX_PDF_REPORTS = 15        # latest report per broker, newest first
 PDF_WORKERS = 5           # extraction parallelism; Trendlyne downloads are throttled separately in trendlyne_auth
 LOOKBACK_DAYS = 365         # Trendlyne history window (for target momentum + history chart)
-NEWS_MONTHS = 6
-MAX_ENRICHED_CALLS = 14      # news-sourced calls whose full articles are read
+NEWS_MONTHS = 12            # press-reported calls / articles older than this are skipped
+NEWS_RECENT_MONTHS = 6      # news searches also run over this shorter window so the newest calls aren't crowded out
+MAX_ENRICHED_CALLS = 24      # news-sourced calls + leads whose full articles are read (and dates checked)
 
 
 # =====================================================================
@@ -371,7 +372,7 @@ def _run_analyst_analysis(job_id, ticker, company_name, call_gemini_api_fn,
         # ── Step 2 + 3: PDF extraction  ||  news-sourced calls ─────────
         domestic_names = [r["brokerage"] for r in latest]
         news_f = pool.submit(fetch_news_calls, ticker, company_name, call_perplexity_search_api_fn,
-                             domestic_names, NEWS_MONTHS)
+                             domestic_names, NEWS_MONTHS, NEWS_RECENT_MONTHS)
         from agents.analyst_extract import discover_coverage_roster
         roster_f = pool.submit(discover_coverage_roster, ticker, company_name, NEWS_MONTHS)
 
@@ -479,6 +480,11 @@ def _run_analyst_analysis(job_id, ticker, company_name, call_gemini_api_fn,
                     "origin": "Domestic", "link": _pdf_link(r.get("pdf_url"))}
             rows.append(am.build_row(base, extractions.get(r.get("pdf_url")), cmp, today))
 
+        # A note is never newer than any date attached to the article reporting it. The model
+        # sometimes takes the date of a news-feed page listing an old headline, while the search
+        # engine dates the article itself correctly, so the call is capped at the latter.
+        result_dates = {(r.get("url") or "").split("#")[0]: _parse_any_date(r.get("date") or "")
+                        for r in news_results}
         kept_calls = []
         for c in news_calls:
             if any(_same_broker(c.get("brokerage", ""), n) for n in domestic_names):
@@ -486,6 +492,9 @@ def _run_analyst_analysis(job_id, ticker, company_name, call_gemini_api_fn,
             if any(_same_broker(c.get("brokerage", ""), k["brokerage"]) for k, _ in kept_calls):
                 continue
             d = _parse_any_date(c.get("date", ""))
+            src_d = result_dates.get((c.get("source_url") or "").split("#")[0])
+            if d and src_d and src_d < d:
+                d = src_d
             if not d or (today - d).days > NEWS_MONTHS * 31:
                 continue
             kept_calls.append((c, d))
@@ -511,6 +520,8 @@ def _run_analyst_analysis(job_id, ticker, company_name, call_gemini_api_fn,
             kept_calls.append(({"brokerage": name, "date": lead.get("date"), "lead": True,
                                 "source_url": lead.get("url"), "origin": "Domestic"}, d))
         source_notes["coverage_leads"] = n_leads
+        _log(f"ANALYST_AGENT: {len(kept_calls) - n_leads} news calls + {n_leads} leads; "
+             f"reading articles for {min(len(kept_calls), MAX_ENRICHED_CALLS)}")
 
         # Read the full articles behind each news call (plus alternate outlets covering the
         # same note) so news-sourced brokers get thesis / valuation / growth / risks too.
@@ -518,8 +529,9 @@ def _run_analyst_analysis(job_id, ticker, company_name, call_gemini_api_fn,
         if kept_calls:
             update_agent_job(job_id, {"progress": f"Reading full articles for {len(kept_calls)} news-sourced brokerage calls..."})
             from agents.analyst_extract import enrich_news_call
-            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
-                futs = {ex.submit(enrich_news_call, c, company_name, ticker, call_perplexity_search_api_fn): i
+            with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+                futs = {ex.submit(enrich_news_call, c, company_name, ticker, call_perplexity_search_api_fn,
+                                  max_age_days=NEWS_MONTHS * 31): i
                         for i, (c, _) in enumerate(kept_calls[:MAX_ENRICHED_CALLS])}
                 for f in concurrent.futures.as_completed(futs):
                     try:
@@ -528,9 +540,24 @@ def _run_analyst_analysis(job_id, ticker, company_name, call_gemini_api_fn,
                         _log(f"ANALYST_AGENT: enrichment failed: {str(e)[:160]}")
 
         global_rows = []
+        dropped_stale: list[dict] = []
+        news_window = datetime.timedelta(days=NEWS_MONTHS * 31)
         for i, (c, d) in enumerate(kept_calls):
-            ext, sources = enrichments.get(i, (None, []))
+            ext, sources, page_dates = enrichments.get(i, (None, [], {}))
             no_view = bool(ext) and ext.get("broker_view_found") is False
+            # Search engines re-date old pages, so the date a call arrived with is only a claim.
+            # The page's own publication date is the truth: a note is never newer than the
+            # article reporting it.
+            own_url = (c.get("source_url") or "").split("#")[0]
+            own_pub = _parse_any_date(page_dates.get(own_url) or "") if own_url else None
+            if own_pub and not c.get("lead"):
+                if today - own_pub > news_window:
+                    # The call came from an old article. Keep the broker only if the other
+                    # coverage read shows a recent view, re-verified exactly like a lead.
+                    _log(f"ANALYST_AGENT: {c.get('brokerage')}: source article is from {own_pub}, re-verifying")
+                    c = {**c, "lead": True, "source_url": None}
+                elif d and d > own_pub + datetime.timedelta(days=3):
+                    d = own_pub
             if c.get("lead"):
                 # Lead: kept only when the articles read show this broker's own view, and at
                 # least one of them is established financial press (not a blog / aggregator).
@@ -542,8 +569,19 @@ def _run_analyst_analysis(job_id, ticker, company_name, call_gemini_api_fn,
                 # A lead's rating / target come only from the articles actually read.
                 c = {**c, "rating": ext_rating or "Not rated", "rating_raw": ext.get("rating_raw"),
                      "target_price": ext.get("target_price")}
+                # ...and so does its date, never the page that merely named the broker: the
+                # earliest trusted article printing the target (later roundups restate it), else
+                # the newest trusted article read. None dated -> shown undated (and kept out of
+                # consensus) rather than given a date nobody stated.
+                trusted = [(s, _parse_any_date(s.get("published") or "")) for s in sources if s.get("trusted")]
+                with_tp = [p for s, p in trusted if p and s.get("has_target")]
+                pubs = [p for _, p in trusted if p]
+                d = min(with_tp) if with_tp else (max(pubs) if pubs else None)
             elif no_view:
                 ext, sources = None, []     # keep the call itself; the articles found weren't about it
+            if d and today - d > news_window:
+                dropped_stale.append({"brokerage": c.get("brokerage"), "reason": f"published {d.isoformat()}"})
+                continue
             base = {
                 "brokerage": c.get("brokerage"), "origin": c.get("origin") or "Global",
                 "source_kind": "News",
@@ -561,7 +599,21 @@ def _run_analyst_analysis(job_id, ticker, company_name, call_gemini_api_fn,
                 "link": c.get("source_url") or (sources[0]["url"] if sources else None),
                 "sources": sources,
             }
-            global_rows.append(am.build_row(base, ext, cmp, today))
+            row = am.build_row(base, ext, cmp, today)
+            # Backstop for pages with no publication date: an old note still gives itself away
+            # by valuing on long-past fiscal years, or by a target far from today's price.
+            val = (ext or {}).get("valuation") or {}
+            fy_labels = [val.get("basis_year") or c.get("valuation_basis_year")] + \
+                [e.get("fiscal_year") for e in ((ext or {}).get("estimates") or c.get("eps_estimates") or [])
+                 if isinstance(e, dict)]
+            why = am.stale_call_reason(row.get("target_price"), cmp, d, fy_labels)
+            if why:
+                dropped_stale.append({"brokerage": c.get("brokerage"), "reason": why})
+                continue
+            global_rows.append(row)
+        if dropped_stale:
+            source_notes["dropped_stale_calls"] = dropped_stale
+            _log(f"ANALYST_AGENT: left out old press-reported calls: {dropped_stale}")
 
         all_rows = rows + global_rows
         all_rows.sort(key=lambda r: (not r["in_consensus"], -(datetime.date.fromisoformat(r["date_iso"]).toordinal() if r.get("date_iso") else 0)))

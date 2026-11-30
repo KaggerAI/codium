@@ -271,13 +271,22 @@ BROKER_GROUPS = [
 
 
 def fetch_news_calls(ticker: str, company_name: str, call_perplexity_search_api_fn,
-                     exclude_brokers: list[str], months: int = 6) -> tuple[list[dict], int]:
+                     exclude_brokers: list[str], months: int = 6,
+                     recent_months: int | None = None) -> tuple[list[dict], int, list[dict]]:
     """
     Run one Perplexity search per broker group plus a generic one, in parallel; pool the
-    unique results; extract structured calls with Gemini. Returns (calls, n_sources).
+    unique results; extract structured calls with Gemini. Returns (calls, n_sources, results).
+
+    Each search returns at most 10 results, so one search over a long window spreads them
+    thin and can miss a broker's latest call. With recent_months < months every query runs
+    twice: over the recent window (newest calls, pooled FIRST so they survive the result cap)
+    and over the full window (brokers whose latest note is older).
     """
-    since = datetime.datetime.now() - datetime.timedelta(days=30 * months)
-    date_filter = f"{since.month}/{since.day}/{since.year}"
+    windows = [recent_months, months] if recent_months and recent_months < months else [months]
+
+    def _date_filter(m: int) -> str:
+        since = datetime.datetime.now() - datetime.timedelta(days=31 * m)
+        return f"{since.month}/{since.day}/{since.year}"
 
     short_name = _short_name(company_name)
     # (query, restrict to NEWS_DOMAINS?)  Broker-group queries find the big houses; the
@@ -293,8 +302,11 @@ def fetch_news_calls(ticker: str, company_name: str, call_perplexity_search_api_
         (f"{short_name} stock research report brokerage rating target price", False),
     ]
 
-    def _one(q):
-        query, restricted = q
+    jobs = [(wi, query, restricted, _date_filter(m))
+            for wi, m in enumerate(windows) for query, restricted in queries]
+
+    def _one(job):
+        _wi, query, restricted, date_filter = job
         try:
             return call_perplexity_search_api_fn(
                 query=query, search_domain_filter=NEWS_DOMAINS if restricted else None,
@@ -305,56 +317,69 @@ def fetch_news_calls(ticker: str, company_name: str, call_perplexity_search_api_
             _log(f"ANALYST_EXTRACT: search failed for '{query[:60]}': {e}")
             return []
 
-    pooled, seen = [], set()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(queries)) as ex:
-        for results in ex.map(_one, queries):
+    # One pool per window; a URL the recent window found is not repeated in the full one.
+    pooled: list[list[dict]] = [[] for _ in windows]
+    seen = set()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(jobs), 10)) as ex:
+        for job, results in zip(jobs, ex.map(_one, jobs)):    # map keeps job order: recent first
             for r in results:
                 u = (r.get("url") or "").split("#")[0]
                 if u and u not in seen:
                     seen.add(u)
-                    pooled.append(r)
-
-    if not pooled:
-        return [], 0, []
+                    pooled[job[0]].append(r)
 
     # Keep only results that mention the company at all - generic market wraps dilute extraction.
     key = short_name.split()[0].lower()
-    relevant = [r for r in pooled
-                if key in (r.get("title", "") + " " + r.get("snippet", "")).lower()
-                or ticker.lower() in (r.get("title", "") + " " + r.get("snippet", "")).lower()]
-    relevant = [r for r in relevant
+
+    def _relevant(pool: list[dict]) -> list[dict]:
+        rel = [r for r in pool
+               if key in (r.get("title", "") + " " + r.get("snippet", "")).lower()
+               or ticker.lower() in (r.get("title", "") + " " + r.get("snippet", "")).lower()]
+        return [r for r in rel
                 if not any(_host(r.get("url") or "") == d or _host(r.get("url") or "").endswith("." + d)
-                           for d in LOW_QUALITY_DOMAINS)][:50]
-    if not relevant:
-        return [], 0, []
+                           for d in LOW_QUALITY_DOMAINS)
+                and not is_listing_page(r.get("url") or "")][:50]
 
-    ctx = "SEARCH RESULTS:\n"
-    for i, r in enumerate(relevant, 1):
-        ctx += f"[{i}] Title: {r.get('title')}\nURL: {r.get('url')}\n"
-        if r.get("date"):
-            ctx += f"Published Date: {r.get('date')}\n"
-        ctx += f"Snippet: {(r.get('snippet') or '')[:2500]}\n\n"
+    def _extract(relevant: list[dict], m: int, tag: str) -> list[dict]:
+        if not relevant:
+            return []
+        ctx = "SEARCH RESULTS:\n"
+        for i, r in enumerate(relevant, 1):
+            ctx += f"[{i}] Title: {r.get('title')}\nURL: {r.get('url')}\n"
+            if r.get("date"):
+                ctx += f"Published Date: {r.get('date')}\n"
+            ctx += f"Snippet: {(r.get('snippet') or '')[:2500]}\n\n"
+        prompt = ANALYST_NEWS_EXTRACTION_PROMPT.format(
+            company_name=company_name, ticker=ticker,
+            today=datetime.date.today().strftime("%d %b %Y"), months=m,
+            exclude=", ".join(exclude_brokers) or "none",
+            context_block=ctx,
+        )
+        try:
+            data = gemini_json([types.Part.from_text(text=prompt)], ANALYST_NEWS_EXTRACTION_SCHEMA,
+                               usage_tag=tag, **step_config("news"))
+            calls = data.get("reports", []) if isinstance(data, dict) else []
+        except Exception as e:
+            _log(f"ANALYST_EXTRACT: news extraction ({tag}) failed: {e}")
+            traceback.print_exc(file=sys.stderr)
+            calls = []
+        # The URL must be one we actually gave the model.
+        valid_urls = {r.get("url") for r in relevant}
+        for c in calls:
+            if c.get("source_url") not in valid_urls:
+                c["source_url"] = None
+        return calls
 
-    prompt = ANALYST_NEWS_EXTRACTION_PROMPT.format(
-        company_name=company_name, ticker=ticker,
-        today=datetime.date.today().strftime("%d %b %Y"), months=months,
-        exclude=", ".join(exclude_brokers) or "none",
-        context_block=ctx,
-    )
-    try:
-        data = gemini_json([types.Part.from_text(text=prompt)], ANALYST_NEWS_EXTRACTION_SCHEMA,
-                           usage_tag="analyst.news_extract", **step_config("news"))
-        calls = data.get("reports", []) if isinstance(data, dict) else []
-    except Exception as e:
-        _log(f"ANALYST_EXTRACT: news extraction failed: {e}")
-        traceback.print_exc(file=sys.stderr)
-        calls = []
-
-    # The URL must be one we actually gave the model.
-    valid_urls = {r.get("url") for r in relevant}
-    for c in calls:
-        if c.get("source_url") not in valid_urls:
-            c["source_url"] = None
+    # Each window is extracted on its own, so the recent pass sees exactly what a recent-only
+    # search would and its calls cannot be displaced by older coverage. Recent-window calls come
+    # first: the caller keeps the first call per broker, so the full-window pass only ADDS
+    # brokers whose latest note is older.
+    rel_by_window = [_relevant(p) for p in pooled]
+    tags = ["analyst.news_extract", "analyst.news_extract_older"]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(windows)) as ex:
+        calls_by_window = list(ex.map(_extract, rel_by_window, windows, tags[:len(windows)]))
+    calls = [c for cs in calls_by_window for c in cs]
+    relevant = [r for rel in rel_by_window for r in rel]
     return calls, len(relevant), relevant
 
 
@@ -478,16 +503,75 @@ def _short_name(company_name: str) -> str:
 _ARTICLE_MAX_CHARS = 9000
 
 
+# Search engines date a page by when they last crawled or saw it updated, so a 2020 article can
+# come back "published" this month. The page's own metadata carries the real publication date.
+_PUB_META_RE = re.compile(
+    r"""<meta[^>]+(?:property|name|itemprop)=["'](?:article:published_time|datePublished|pubdate|publish[-_]date)["'][^>]*content=["']([^"']+)"""
+    r"""|<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name|itemprop)=["'](?:article:published_time|datePublished|pubdate|publish[-_]date)["']""",
+    re.I)
+_PUB_JSONLD_RE = re.compile(r'"datePublished"\s*:\s*"([^"]+)"')
+_ISO_DATE_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+_WORD_DATE_RE = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})", re.I)
+_MON = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+
+
+def _parse_pub_date(s: str) -> datetime.date | None:
+    try:
+        m = _ISO_DATE_RE.search(s)
+        if m:
+            d = datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        else:
+            m = _WORD_DATE_RE.search(s)       # Economic Times: "Jun 03, 2020, 01:54:00 PM IST"
+            if not m:
+                return None
+            d = datetime.date(int(m.group(3)), _MON[m.group(1).lower()[:3]], int(m.group(2)))
+    except ValueError:
+        return None
+    return d if datetime.date(2000, 1, 1) <= d <= _today_ist() + datetime.timedelta(days=1) else None
+
+
+def page_published_date(html: str) -> datetime.date | None:
+    """Publication date from a news page's own metadata (Open Graph article:published_time,
+    else the first JSON-LD datePublished), or None when the page doesn't state one."""
+    head = html[:400000]
+    for m in _PUB_META_RE.finditer(head):
+        d = _parse_pub_date(m.group(1) or m.group(2) or "")
+        if d:
+            return d
+    m = _PUB_JSONLD_RE.search(head)
+    return _parse_pub_date(m.group(1)) if m else None
+
+
+# Topic / tag pages list headlines from many years under one constantly refreshed URL, so a
+# search engine dates them "today" while the calls on them can be years old. Never a source.
+_LISTING_PATH_RE = re.compile(r"/(topic|topics|tag|tags)(/|$)", re.I)
+
+
+def is_listing_page(url: str) -> bool:
+    try:
+        path = "/" + url.split("/", 3)[3]
+    except IndexError:
+        return False
+    return bool(_LISTING_PATH_RE.search(path))
+
+
 def fetch_article_text(url: str, timeout: int = 20) -> str | None:
     """Main text of a public news page (paragraph text), or None if unreadable/paywalled."""
+    return fetch_article(url, timeout)[0]
+
+
+def fetch_article(url: str, timeout: int = 20) -> tuple[str | None, datetime.date | None]:
+    """(main text or None if unreadable/paywalled, publication date from the page's metadata or None)."""
     if not url or not url.startswith("http") or any(h in url for h in ("x.com/", "twitter.com/", "scribd.com/")):
-        return None
+        return None, None
+    published = None
     try:
         from curl_cffi import requests as cr
         from bs4 import BeautifulSoup
         resp = cr.get(url, impersonate="chrome131", timeout=timeout, allow_redirects=True)
         if resp.status_code != 200 or "html" not in (resp.headers.get("content-type") or ""):
-            return None
+            return None, None
+        published = page_published_date(resp.text)
         soup = BeautifulSoup(resp.text, "html.parser")
         for tag in soup(["script", "style", "noscript", "nav", "header", "footer", "aside", "form"]):
             tag.decompose()
@@ -497,10 +581,10 @@ def fetch_article_text(url: str, timeout: int = 20) -> str | None:
         if not paras and root is not soup:
             paras = [p.get_text(" ", strip=True) for p in soup.find_all("p") if len(p.get_text(strip=True)) > 40]
         text = "\n".join(dict.fromkeys(paras))     # de-duplicate repeated blocks, keep order
-        return text[:_ARTICLE_MAX_CHARS] if len(text) > 200 else None
+        return (text[:_ARTICLE_MAX_CHARS] if len(text) > 200 else None), published
     except Exception as e:
         _log(f"ANALYST_EXTRACT: article fetch failed for {url[:80]}: {str(e)[:120]}")
-        return None
+        return None, published
 
 
 def _broker_key(name: str) -> str:
@@ -540,10 +624,15 @@ def is_trusted_domain(host: str) -> bool:
 
 
 def enrich_news_call(call: dict, company_name: str, ticker: str, call_perplexity_search_api_fn,
-                     max_sources: int = 4) -> tuple[dict | None, list[dict]]:
+                     max_sources: int = 4, max_age_days: int = 200
+                     ) -> tuple[dict | None, list[dict], dict[str, str | None]]:
     """
     Read the full article behind a news-sourced call plus alternate coverage of the same
-    note, and extract it with the PDF schema. Returns (extraction or None, sources used).
+    note, and extract it with the PDF schema. Returns (extraction or None, sources used,
+    page_dates). Each source carries 'published' (ISO date from the page's own metadata, or
+    None); page_dates maps EVERY page fetched to that date, so the caller can check the
+    call's own article even when it was not used. A page published more than max_age_days
+    ago covers an older note and is never used as a source.
     """
     broker = call.get("brokerage") or ""
     bkey = _broker_key(broker)
@@ -552,7 +641,7 @@ def enrich_news_call(call: dict, company_name: str, ticker: str, call_perplexity
     if call.get("source_url"):
         candidates.append({"url": call["source_url"], "title": "", "snippet": ""})
     try:
-        since = datetime.datetime.now() - datetime.timedelta(days=200)
+        since = datetime.datetime.now() - datetime.timedelta(days=max_age_days)
         res = call_perplexity_search_api_fn(
             query=f"{broker} {_short_name(company_name)} target price rating report",
             search_after_date_filter=f"{since.month}/{since.day}/{since.year}",
@@ -565,7 +654,8 @@ def enrich_news_call(call: dict, company_name: str, ticker: str, call_perplexity
     except Exception as e:
         _log(f"ANALYST_EXTRACT: alternate-source search failed for {broker}: {str(e)[:120]}")
 
-    seen, sources, blocks = set(), [], []
+    oldest_ok = _today_ist() - datetime.timedelta(days=max_age_days)
+    seen, sources, blocks, bodies, page_dates = set(), [], [], [], {}
     for c in candidates:
         url = (c.get("url") or "").split("#")[0]
         if not url or url in seen:
@@ -574,18 +664,27 @@ def enrich_news_call(call: dict, company_name: str, ticker: str, call_perplexity
         host = _host(url)
         if any(host == d or host.endswith("." + d) for d in LOW_QUALITY_DOMAINS):
             continue                        # blogs / aggregators: can restate or invent calls
-        text = fetch_article_text(url)
+        if is_listing_page(url):
+            continue                        # topic / tag pages mix headlines from many years
+        text, published = fetch_article(url)
+        page_dates[url] = published.isoformat() if published else None
+        if published and published < oldest_ok:
+            _log(f"ANALYST_EXTRACT: {broker}: skipping {host} article from {published} (older note)")
+            continue
         if text and bkey not in text.lower():
             text = None                     # page loaded but isn't about this broker's note
         body = text or (c.get("snippet") or "")
         if len(body) < 150:
             continue
-        sources.append({"url": url, "site": host, "full_text": bool(text), "trusted": is_trusted_domain(host)})
-        blocks.append(f"--- SOURCE: {host} ({'full article' if text else 'search excerpt'})\n{body}")
+        sources.append({"url": url, "site": host, "full_text": bool(text), "trusted": is_trusted_domain(host),
+                        "published": published.isoformat() if published else None})
+        blocks.append(f"--- SOURCE: {host} ({'full article' if text else 'search excerpt'}"
+                      f"{', published ' + published.strftime('%d %b %Y') if published else ''})\n{body}")
+        bodies.append(body)
         if len(sources) >= max_sources:
             break
     if not blocks:
-        return None, []
+        return None, [], page_dates
 
     prompt = ANALYST_ARTICLE_EXTRACTION_PROMPT.format(
         brokerage=broker, company_name=company_name, ticker=ticker,
@@ -596,5 +695,39 @@ def enrich_news_call(call: dict, company_name: str, ticker: str, call_perplexity
                            usage_tag="analyst.article_extract", **step_config("pdf"))
     except Exception as e:
         _log(f"ANALYST_EXTRACT: article extraction failed for {broker}: {str(e)[:160]}")
-        return None, sources
-    return (data if isinstance(data, dict) else None), sources
+        return None, sources, page_dates
+    if not isinstance(data, dict):
+        return None, sources, page_dates
+    # Which sources print the extracted target: the earliest of them dates the note itself
+    # (later roundups restate an old target under their own date).
+    pat = _number_pattern(data.get("target_price"))
+    if pat:
+        for s, body in zip(sources, bodies):
+            s["has_target"] = bool(pat.search(body))
+    return data, sources, page_dates
+
+
+def _indian_grouping(n: int) -> str:
+    s = str(n)
+    if len(s) <= 3:
+        return s
+    head, tail = s[:-3], s[-3:]
+    return ",".join([head[max(0, i - 2):i] for i in range(len(head), 0, -2)][::-1]) + "," + tail
+
+
+def _number_pattern(value) -> re.Pattern | None:
+    """Regex matching a rupee figure as articles print it: 6300 / 6,300 / 1,25,000 / 125,000."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    if v <= 0:
+        return None
+    if v != int(v):
+        reps = {f"{v:g}", f"{v:,.2f}".rstrip("0").rstrip(".")}
+    else:
+        n = int(v)
+        reps = {str(n), f"{n:,}", _indian_grouping(n)}
+    alts = "|".join(re.escape(r) for r in sorted(reps, key=len, reverse=True))
+    # Not part of a longer number on either side; "Rs.6,300" still matches.
+    return re.compile(r"(?<!\d)(?<!\d,)(?<!\d\.)(?:" + alts + r")(?!\d|,\d)")
