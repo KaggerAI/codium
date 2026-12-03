@@ -1,18 +1,40 @@
 {
   "success": true,
-  "ran_at": "2026-11-29 13:56:21 IST",
+  "ran_at": "2026-12-03 19:28:14 IST",
   "dry_run": false,
-  "sitemap_entries": 5970,
-  "rows_before": 6156,
-  "rows_after": 6159,
-  "added": 3,
+  "sitemap_entries": 5980,
+  "rows_before": 6159,
+  "rows_after": 6171,
+  "added": 12,
   "added_tickers": [
-    "HEGRAPHITE",
-    "890243",
-    "890244"
+    "540221",
+    "IRBIT",
+    "890245",
+    "ENCUBE",
+    "TMCINDIA",
+    "13521231",
+    "14620288",
+    "TRAVELPLUS",
+    "11570168",
+    "13570140",
+    "14530029",
+    "13521324"
   ],
-  "updated": 0,
-  "updates": [],
+  "updated": 3,
+  "updates": [
+    {
+      "trendlyne_id": "3212713",
+      "Stock Name": "Icodex Publishing Solutions Ltd -> Icodex Ltd"
+    },
+    {
+      "trendlyne_id": "3730660",
+      "Ticker": "13160115 -> INTEGRIS"
+    },
+    {
+      "trendlyne_id": "3736197",
+      "Ticker": "17154262 -> SWARA"
+    }
+  ],
   "ambiguous": [
     {
       "trendlyne_id": "4596",
@@ -192,5 +214,5 @@
   ],
   "conflicts": [],
   "error": null,
-  "duration_seconds": 0.3
+  "duration_seconds": 0.6
 }

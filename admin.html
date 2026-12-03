@@ -470,6 +470,44 @@
                 <div id="tl-msg" class="text-sm mt-3"></div>
             </div>
 
+            <!-- Results watcher -->
+            <div id="rw-card" class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mb-8">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                    <div class="flex items-center gap-3">
+                        <h2 class="text-xl font-bold">📈 Results watcher</h2>
+                        <span id="rw-state" class="px-2 py-1 rounded-full text-xs font-medium bg-slate-600/40 text-slate-300">…</span>
+                    </div>
+                    <div class="flex items-center gap-4">
+                        <button onclick="rwRun()" id="rw-run-btn" class="text-xs px-3 py-1.5 rounded-lg border border-slate-600 hover:border-slate-400">Run now</button>
+                        <button onclick="rwLoadStatus()" class="text-slate-400 hover:text-white transition-colors text-sm">↻ Refresh</button>
+                    </div>
+                </div>
+                <p class="text-slate-400 text-sm mb-4">
+                    At 8 AM and 5 PM IST, finds companies that filed quarterly results on BSE in the last two days and
+                    refreshes their light cache. BSE blocks this server, so requests go through
+                    <code>RESIDENTIAL_PROXY_URL</code>. If BSE can't be reached, Screener's latest-quarter header is
+                    checked for cached stocks instead.
+                </p>
+                <div id="rw-summary" class="text-sm text-slate-300 space-y-1"></div>
+                <div class="overflow-x-auto mt-4">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="text-left text-slate-400 border-b border-slate-700">
+                                <th class="py-2 pr-3 font-medium">Run</th>
+                                <th class="py-2 pr-3 font-medium">Outcome</th>
+                                <th class="py-2 pr-3 font-medium">Source</th>
+                                <th class="py-2 pr-3 font-medium">Found</th>
+                                <th class="py-2 pr-3 font-medium">Refreshed</th>
+                                <th class="py-2 font-medium">Notes</th>
+                            </tr>
+                        </thead>
+                        <tbody id="rw-rows"></tbody>
+                    </table>
+                </div>
+                <div id="rw-net" class="text-xs text-slate-500 mt-3"></div>
+                <div id="rw-msg" class="text-sm mt-3"></div>
+            </div>
+
             <!-- Overnight Pre-Caching Section -->
             <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700">
                 <div class="flex items-center justify-between mb-4">
@@ -889,6 +927,7 @@
                 loadLightCache();
                 refreshPrecacheJobs();
                 tlLoadStatus();
+                rwLoadStatus();
             } else if (tab === 'insights') {
                 loadInsights();
             } else if (tab === 'blog') {
@@ -1301,6 +1340,108 @@
             if (d) {
                 document.getElementById('tl-cookie').value = '';
                 tlResultMsg(d, 'Saved. ');
+            }
+        }
+
+        // =====================================================================
+        // Results watcher
+        // =====================================================================
+        const RW_PILLS = {
+            completed: ['working', 'bg-green-500/20 text-green-400'],
+            partial: ['incomplete BSE list', 'bg-amber-500/20 text-amber-400'],
+            fallback: ['BSE blocked, used Screener', 'bg-amber-500/20 text-amber-400'],
+            failed: ['failed', 'bg-red-500/20 text-red-400'],
+            running: ['running', 'bg-blue-500/20 text-blue-400'],
+            never_run: ['no run recorded', 'bg-slate-600/40 text-slate-300'],
+        };
+
+        // Run timestamps are IST wall-clock strings without an offset.
+        function rwTime(iso) {
+            if (!iso) return '—';
+            const d = new Date(String(iso).slice(0, 19) + '+05:30');
+            if (isNaN(d)) return tlEsc(iso);
+            return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+                + ` <span class="text-slate-500">(${tlAgo(d.getTime() / 1000)})</span>`;
+        }
+
+        function rwSource(run) {
+            if (run.method === 'bse') return `BSE via ${tlEsc((run.bse || {}).route || '?')}`;
+            if (run.method === 'screener_fallback') return 'Screener (fallback)';
+            return tlEsc(run.method || '—');
+        }
+
+        function rwFound(run) {
+            if (run.bse) return `${run.bse.filings} filings → ${run.bse.matched} stocks (${run.bse.cached_matches} cached)`;
+            if (run.screener) return `${run.screener.probed}/${run.screener.candidates} probed → ${run.screener.moved} moved`;
+            return '—';
+        }
+
+        function rwRender(d) {
+            const pill = RW_PILLS[d.status] || [d.status || 'unknown', 'bg-slate-600/40 text-slate-300'];
+            const state = document.getElementById('rw-state');
+            state.textContent = pill[0];
+            state.className = 'px-2 py-1 rounded-full text-xs font-medium ' + pill[1];
+
+            const lines = [];
+            if (d.status === 'never_run') {
+                lines.push(d.redis ? 'No run recorded in the last 3 days. The scheduler may not be running on this server.'
+                                   : 'Redis is not configured here, so runs are not recorded.');
+            } else {
+                lines.push(`Last run ${rwTime(d.timestamp)} · ${tlEsc(d.trigger || '')} · took ${d.duration_seconds ?? '?'}s · latest ended quarter ${tlEsc(d.expected_quarter || '')}`);
+                lines.push(`${d.cached_count ?? 0} stocks in the light cache · ${d.stale_count ?? 0} needed a refresh · ${(d.refreshed || []).length} refreshed`
+                    + ((d.deferred || []).length ? ` · ${d.deferred.length} left for the next run` : '')
+                    + (d.already_current ? ` · ${d.already_current} already current` : ''));
+                if (d.error) lines.push(`<span class="text-amber-400">${tlEsc(d.error)}</span>`);
+                if ((d.refreshed || []).length) lines.push(`<span class="text-slate-400">Refreshed: ${tlEsc(d.refreshed.join(', '))}</span>`);
+                if ((d.gave_up || []).length) lines.push(`<span class="text-slate-400">Still behind after 3 refreshes (Screener may not have the quarter yet): ${tlEsc(d.gave_up.join(', '))}</span>`);
+            }
+            document.getElementById('rw-summary').innerHTML = lines.map(l => `<div>${l}</div>`).join('');
+
+            const runs = d.history || [];
+            document.getElementById('rw-rows').innerHTML = runs.map(run => {
+                const p = RW_PILLS[run.status] || [run.status, 'bg-slate-600/40 text-slate-300'];
+                return `<tr class="border-b border-slate-700/60 align-top">
+                    <td class="py-2 pr-3 whitespace-nowrap">${rwTime(run.timestamp)}</td>
+                    <td class="py-2 pr-3"><span class="px-2 py-0.5 rounded-full text-xs font-medium ${p[1]}">${tlEsc(p[0])}</span></td>
+                    <td class="py-2 pr-3 whitespace-nowrap">${rwSource(run)}</td>
+                    <td class="py-2 pr-3 whitespace-nowrap">${rwFound(run)}</td>
+                    <td class="py-2 pr-3">${(run.refreshed || []).length}</td>
+                    <td class="py-2 text-xs text-slate-400 max-w-[360px]">${tlEsc(run.error || '')}</td></tr>`;
+            }).join('') || '<tr><td colspan="6" class="py-3 text-slate-400">No runs recorded yet.</td></tr>';
+
+            const n = d.network || {};
+            document.getElementById('rw-net').innerHTML =
+                `BSE network: last success ${n.last_ok_at ? tlEsc(n.last_route) + ' ' + tlAgo(n.last_ok_at) : '— (none since the server started)'}`
+                + ` · proxy ${n.proxy_configured ? 'configured (' + tlEsc(n.proxy_mode) + ')' : '<span class="text-amber-400">not configured</span>'}`
+                + (n.proxy_sticky_until ? ` · direct blocked, proxy only for the next ${tlAgo(n.proxy_sticky_until).replace('in ', '')}` : '')
+                + (n.last_blocked_at ? ` · last block ${tlAgo(n.last_blocked_at)} (${tlEsc(n.last_blocked_error || '')})` : '');
+        }
+
+        async function rwLoadStatus() {
+            try {
+                const r = await fetch('/api/admin/results-watcher-status');
+                if (!r.ok) return;
+                rwRender(await r.json());
+            } catch (e) { /* admin page still works without this card */ }
+        }
+
+        async function rwRun() {
+            const msg = document.getElementById('rw-msg');
+            const btn = document.getElementById('rw-run-btn');
+            btn.disabled = true;
+            msg.className = 'text-sm mt-3 text-slate-400';
+            msg.textContent = 'Starting…';
+            try {
+                const r = await fetch('/api/admin/results-watcher/run', { method: 'POST' });
+                const d = await r.json();
+                msg.className = 'text-sm mt-3 ' + (r.ok ? 'text-slate-400' : 'text-red-400');
+                msg.textContent = d.message || d.error || '';
+                setTimeout(rwLoadStatus, 60000);
+            } catch (e) {
+                msg.className = 'text-sm mt-3 text-red-400';
+                msg.textContent = 'Network error: ' + e.message;
+            } finally {
+                setTimeout(() => { btn.disabled = false; }, 5000);
             }
         }
 

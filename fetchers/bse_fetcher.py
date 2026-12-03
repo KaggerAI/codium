@@ -21,6 +21,8 @@ Notes from probing the live API (2026-08):
     of the call) and sometimes holds a PDF — always check the extension.
   * Attachments live under AttachLive when recent and AttachHis once archived;
     both must be tried.
+  * (2026-12) Akamai now refuses plain httpx/requests with 403. The API call
+    goes through fetchers/bse_client, which handles that.
 """
 
 import re
@@ -30,19 +32,8 @@ import os
 import asyncio
 from io import BytesIO
 
-import httpx
-
-ANN_API = "https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w"
 ATTACH_PATHS = ("AttachLive", "AttachHis")
 ATTACH_BASE = "https://www.bseindia.com/xml-data/corpfiling/{path}/{name}"
-
-BSE_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                  "(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-    "Accept": "application/json, text/plain, */*",
-    "Accept-Language": "en-US,en;q=0.9",
-    "Referer": "https://www.bseindia.com/corporates/ann.html",
-}
 
 # Exact BSE sub-category for a filed transcript — far more reliable than
 # keyword-matching the headline.
@@ -93,6 +84,8 @@ def load_bse_map() -> dict:
             for row in csv.DictReader(f):
                 nse = str(row.get('Ticker', '')).strip().upper()
                 bse = str(row.get('BSE Ticker', '')).strip()
+                if bse.endswith('.0'):
+                    bse = bse[:-2]  # pandas-written float; BSE rejects '532540.0'
                 if nse and bse:
                     mapping[nse] = bse
     except Exception as e:
@@ -177,43 +170,24 @@ def _url_kind(url: str) -> str:
 
 
 async def _bse_get_json(params: dict):
-    """GET the announcements API as JSON. httpx first, then curl_cffi. Returns
-    the row list, or None on failure. A bare string body ("No Record Found!")
-    is treated as an empty result, not an error."""
-    def _rows(payload):
-        if isinstance(payload, dict):
-            return payload.get("Table") or []
-        return []
+    """Every announcement row for the query, or None when BSE couldn't be reached.
 
+    Goes through fetchers/bse_client: Akamai blocks plain httpx, so the client
+    impersonates Chrome and falls back to RESIDENTIAL_PROXY_URL.
+    """
+    from fetchers.bse_client import BseUnavailable, fetch_announcements_async
     try:
-        async with httpx.AsyncClient(follow_redirects=True, timeout=25.0) as client:
-            r = await client.get(ANN_API, params=params, headers=BSE_HEADERS)
-            if r.status_code == 200:
-                try:
-                    return _rows(r.json())
-                except Exception:
-                    # BSE answers 200 with a bare JSON string when there is nothing.
-                    return []
-    except Exception as e:
-        print(f"BSE_FETCHER: httpx failed ({e}), trying curl_cffi...", file=sys.stderr)
-
-    def _cffi():
-        from curl_cffi import requests as cffi_requests
-        proxy = os.environ.get("RESIDENTIAL_PROXY_URL")
-        proxies = {"http": proxy, "https": proxy} if proxy else None
-        s = cffi_requests.Session(impersonate="chrome110", proxies=proxies)
-        r = s.get(ANN_API, params=params, headers=BSE_HEADERS, timeout=30)
-        if r.status_code != 200:
-            return None
-        try:
-            return _rows(r.json())
-        except Exception:
-            return []
-
-    try:
-        return await asyncio.to_thread(_cffi)
-    except Exception as e:
-        print(f"BSE_FETCHER: curl_cffi failed: {e}", file=sys.stderr)
+        res = await fetch_announcements_async(
+            scrip=params.get("strScrip", ""),
+            category=params.get("strCat", "-1"),
+            from_date=params["strPrevDate"],
+            to_date=params["strToDate"],
+            max_pages=6,  # 150 days of one company's filings can run past a page
+            context="concall documents",
+        )
+        return res["rows"]
+    except BseUnavailable as e:
+        print(f"BSE_FETCHER: announcements unavailable: {e}", file=sys.stderr)
         return None
 
 

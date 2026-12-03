@@ -658,6 +658,8 @@ try:
         for row in reader:
             nse = str(row.get('Ticker', '')).strip().upper()
             bse = str(row.get('BSE Ticker', '')).strip()
+            if bse.endswith('.0'):
+                bse = bse[:-2]  # pandas-written float; BSE rejects '532540.0'
             if nse and bse:
                 NSE_TO_BSE_MAP[nse] = bse
     print(f"INFO: Loaded {len(NSE_TO_BSE_MAP)} NSE→BSE ticker mappings")
@@ -677,27 +679,22 @@ def fetch_bse_announcements(ticker):
 
     from datetime import timedelta as td
     now_ist = datetime.utcnow() + td(hours=5, minutes=30)
-    to_date = now_ist.strftime("%Y%m%d")
-    from_date = (now_ist - td(days=60)).strftime("%Y%m%d")
 
-    BSE_API_URL = "https://api.bseindia.com/BseIndiaAPI/api/AnnGetData/w"
-    BSE_HEADERS = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-        "Referer": "https://www.bseindia.com/corporates/ann.html",
-        "Accept": "application/json",
-    }
-
+    # Runs inline on every stock open (cache hits included), so it gets a short
+    # timeout and no retries. bse_client goes direct first, then through
+    # RESIDENTIAL_PROXY_URL; after one block it uses the proxy straight away.
     try:
-        import requests as req
-        resp = req.get(
-            BSE_API_URL,
-            params={"strCat": "-1", "strPrevDate": from_date, "strToDate": to_date,
-                     "strScrip": bse_scrip, "strSearch": "P", "strType": "C"},
-            headers=BSE_HEADERS,
-            timeout=10,
+        from fetchers.bse_client import fetch_announcements
+        res = fetch_announcements(
+            scrip=bse_scrip,
+            from_date=now_ist - td(days=60),
+            to_date=now_ist,
+            max_pages=3,
+            timeout=12,
+            attempts=1,
+            context="announcements tab",
         )
-        resp.raise_for_status()
-        filings = resp.json().get("Table", [])
+        filings = res["rows"]
     except Exception as e:
         print(f"WARN: BSE announcements fetch failed for {ticker}: {e}")
         return {'success': False, 'error': str(e), 'categories': {}, 'total_count': 0}
@@ -12694,15 +12691,36 @@ def api_clear_cache():
 @app.route('/api/admin/results-watcher-status', methods=['GET'])
 @admin_required
 def api_results_watcher_status():
-    """Return last run summary of the Results Watcher daemon."""
+    """Last run, recent history and BSE routing state of the Results Watcher.
+
+    The top-level keys of the last run stay where they always were, so older
+    callers keep working; history and network are additions.
+    """
+    from calculations.results_watcher import load_run_history
+    from fetchers.bse_client import network_status
+
+    last = None
     if DIRECT_REDIS_CLIENT:
         try:
             raw = DIRECT_REDIS_CLIENT.get("results_watcher_last_run")
             if raw:
-                return jsonify(json.loads(raw))
+                last = json.loads(raw)
         except Exception:
             pass
-    return jsonify({"status": "never_run", "message": "No run recorded yet"})
+    out = dict(last) if last else {"status": "never_run", "message": "No run recorded yet"}
+    out["history"] = load_run_history(DIRECT_REDIS_CLIENT)
+    out["network"] = network_status()
+    out["redis"] = bool(DIRECT_REDIS_CLIENT)
+    return jsonify(out)
+
+
+@app.route('/api/admin/results-watcher/run', methods=['POST'])
+@admin_required
+def api_results_watcher_run():
+    """Run a Results Watcher cycle now (admin only). Overlapping runs are skipped."""
+    _start_results_watcher(trigger="admin")
+    return jsonify({'success': True,
+                    'message': 'Results watcher started. Refresh the status in a minute or two.'})
 
 # =====================================================================
 # BUDGET LIVE TRANSCRIPTION - SocketIO Endpoints
@@ -13534,6 +13552,8 @@ def _reload_stock_master_caches():
                                'ticker': row.get('Ticker', '')})
                 nse = str(row.get('Ticker', '')).strip().upper()
                 bse = str(row.get('BSE Ticker', '')).strip()
+                if bse.endswith('.0'):
+                    bse = bse[:-2]  # pandas-written float; BSE rejects '532540.0'
                 if nse and bse:
                     bse_map[nse] = bse
         # Rebuilt then swapped so readers never see a partial list.
@@ -13575,10 +13595,36 @@ def _stock_master_daily_update():
         traceback.print_exc(file=sys.stderr)
 
 
+def _run_results_watcher(trigger):
+    """One Results Watcher cycle. It logs its own outcome to Redis and never raises."""
+    try:
+        from calculations.results_watcher import run_results_watch_cycle
+        # Watchlist tickers are excluded: the warmer refreshes them through
+        # the full /analyze path, and run_batch_precache would overwrite that
+        # with a degraded light payload.
+        try:
+            wl_exclude = set(Watchlist.get_all_tickers())
+        except Exception:
+            wl_exclude = set()
+        run_results_watch_cycle(
+            redis_client=DIRECT_REDIS_CLIENT,
+            run_batch_precache_fn=run_batch_precache,
+            exclude_tickers=wl_exclude,
+            trigger=trigger,
+        )
+    except Exception as e:
+        print(f"RESULTS_WATCHER: Cycle failed: {e}")
+        traceback.print_exc()
+
+
+def _start_results_watcher(trigger):
+    threading.Thread(target=_run_results_watcher, args=(trigger,), daemon=True,
+                     name='results-watcher').start()
+
+
 def screener_daily_scheduler():
     from datetime import datetime, timedelta
     from calculations.screener_background import execute_daily_screener_scan
-    from calculations.results_watcher import run_results_watch_cycle
 
     print("Screener background daemon online. Checking IST schedule natively...")
     while True:
@@ -13609,24 +13655,11 @@ def screener_daily_scheduler():
                 _watchlist_warm_cycle_scheduled(time_str, now_ist.strftime("%Y%m%d"))
 
             # ── Quarterly Results Watcher: 8:00 AM and 5:00 PM IST ──
+            # On its own thread: a busy results day means up to 50 light
+            # refreshes (~50 min), which must not hold up the rest of this loop.
             if time_str in ["08:00", "17:00"]:
-                try:
-                    print(f"SCHEDULER: Triggering Results Watcher at {time_str} IST")
-                    # Watchlist tickers are excluded: the warmer refreshes them
-                    # through the full /analyze path, and run_batch_precache
-                    # would overwrite that with a degraded light payload.
-                    try:
-                        _wl_exclude = set(Watchlist.get_all_tickers())
-                    except Exception:
-                        _wl_exclude = set()
-                    run_results_watch_cycle(
-                        redis_client=DIRECT_REDIS_CLIENT,
-                        run_batch_precache_fn=run_batch_precache,
-                        exclude_tickers=_wl_exclude,
-                    )
-                except Exception as e:
-                    print(f"RESULTS_WATCHER: Cycle failed: {e}")
-                    traceback.print_exc()
+                print(f"SCHEDULER: Triggering Results Watcher at {time_str} IST")
+                _start_results_watcher(trigger=f"schedule {time_str}")
                 # Exhaust window to block duplicate minute-shots
                 time.sleep(65)
                 continue

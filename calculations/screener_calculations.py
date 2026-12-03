@@ -215,7 +215,9 @@ def enrich_market_caps(csv_path='trendlyne_all_stocks_master.csv', progress_call
     if not os.path.exists(csv_path):
         return None
         
-    df = pd.read_csv(csv_path)
+    # Identifiers stay text. Read as numbers, the mostly-blank BSE Ticker column
+    # becomes float and is written back as '532540.0', which BSE rejects (HTTP 400).
+    df = pd.read_csv(csv_path, dtype={'Ticker': str, 'BSE Ticker': str, 'Trendlyne ID': str})
     if 'MarketCap' not in df.columns:
         df['MarketCap'] = np.nan
         
