@@ -10214,14 +10214,17 @@ def get_analysis_for_ticker(tick, skip_ai_summary=False):
         # This prevents redundant heavy calculations if the user goes to Company Research next
         if DIRECT_REDIS_CLIENT:
             stock_cache_key = f"stock_analysis_{tick.upper().strip()}"
-            # Prepare result for permanent storage
-            result_for_frontend['from_cache'] = True
-            result_for_frontend['light_cache'] = True
+            # Tag only the cached copy. /analyze saves the dict this function
+            # returns as its FULL payload, so stamping light_cache on it made
+            # every stock re-cache as light on any server with Redis: no FULL
+            # CACHE HIT ever, and the watchlist warmer's financials step failed
+            # with "analyze produced a light cache".
             from datetime import datetime
-            result_for_frontend['cached_at'] = datetime.now().isoformat()
-            
-            # Create a copy for caching that EXCLUDES heavy chart objects
             cache_payload = result_for_frontend.copy()
+            cache_payload['from_cache'] = True
+            cache_payload['light_cache'] = True
+            cache_payload['cached_at'] = datetime.now().isoformat()
+            # The cached copy EXCLUDES heavy chart objects
             heavy_keys = ['chart_close_json', 'chart_hl_json', 'chart_ema_json', 'chart_rsi_json', 'chart_adl_json', 'chart_rs_json', 'chart_rsi_divergence_json', 'metric_charts']
             for heavy_key in heavy_keys:
                 cache_payload[heavy_key] = None
