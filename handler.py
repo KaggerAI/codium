@@ -227,6 +227,119 @@ def set_local_cache(ticker, data):
     }
     print(f"DEBUG: Saved to local cache: {ticker_upper}", file=sys.stderr)
 
+
+# =====================================================================
+# STOCK ANALYSIS CACHE - one copy per stock
+# =====================================================================
+# A stock's /analyze payload (zlib-compressed pickle) lives under ONE key,
+# stock_analysis_{TICKER}: in Redis via DIRECT_REDIS_CLIENT when it is
+# configured, otherwise in the Flask cache (SimpleCache in local development).
+#
+# It used to be written twice: that raw key plus Flask-Caching's own
+# flask_cache_stock_analysis_{TICKER}. That doubled Redis memory (~580 KB per
+# light-cached stock instead of ~290 KB) and let the copies drift, because the
+# full /analyze save updated only the Flask one. migrate_stock_cache_copies()
+# folds old Flask copies into the raw key at startup; until it has run, reads
+# fall back to the Flask copy.
+STOCK_CACHE_PREFIX = "stock_analysis_"
+LEGACY_FLASK_CACHE_PREFIX = "flask_cache_"  # Flask-Caching's default key prefix
+_STOCK_CACHE_LEGACY_MIGRATED = False
+
+
+def _stock_cache_key(ticker):
+    return f"{STOCK_CACHE_PREFIX}{(ticker or '').upper().strip()}"
+
+
+def read_stock_cache_blob(ticker):
+    """The ticker's compressed payload (bytes), or None. Never raises."""
+    key = _stock_cache_key(ticker)
+    try:
+        if DIRECT_REDIS_CLIENT:
+            blob = DIRECT_REDIS_CLIENT.get(key)
+            if blob:
+                return blob
+            if _STOCK_CACHE_LEGACY_MIGRATED:
+                return None
+        blob = cache.get(key)  # local dev store, or a not-yet-migrated Flask copy
+        return blob if isinstance(blob, bytes) and blob else None
+    except Exception as e:
+        print(f"STOCK_CACHE: read failed for {key}: {e}", file=sys.stderr)
+        return None
+
+
+def read_stock_cache(ticker):
+    """The ticker's payload dict, or None. Never raises."""
+    blob = read_stock_cache_blob(ticker)
+    if not blob:
+        return None
+    try:
+        data = pickle.loads(zlib.decompress(blob))
+        return data if isinstance(data, dict) else None
+    except Exception as e:
+        print(f"STOCK_CACHE: undecodable payload for {ticker}: {e}", file=sys.stderr)
+        return None
+
+
+def write_stock_cache(ticker, blob, timeout):
+    """Store an already-compressed payload as the ticker's only copy. Raises on failure."""
+    key = _stock_cache_key(ticker)
+    if DIRECT_REDIS_CLIENT:
+        DIRECT_REDIS_CLIENT.setex(key, int(timeout), blob)
+        if not _STOCK_CACHE_LEGACY_MIGRATED:
+            DIRECT_REDIS_CLIENT.delete(LEGACY_FLASK_CACHE_PREFIX + key)
+    else:
+        cache.set(key, blob, timeout=timeout)
+
+
+def _better_stock_blob(a, b):
+    """Of two payload blobs for one stock, the one to keep: full beats light, then newer."""
+    def rank(blob):
+        try:
+            d = pickle.loads(zlib.decompress(blob))
+            return (0 if d.get('light_cache') else 1, str(d.get('cached_at') or ''))
+        except Exception:
+            return None
+    ra, rb = (rank(a) if a else None), (rank(b) if b else None)
+    if ra is None:
+        return b if rb is not None else None
+    if rb is None:
+        return a
+    return b if rb > ra else a
+
+
+def migrate_stock_cache_copies():
+    """Fold every flask_cache_stock_analysis_* copy into stock_analysis_*. Idempotent."""
+    global _STOCK_CACHE_LEGACY_MIGRATED
+    if not DIRECT_REDIS_CLIENT:
+        return None
+    pattern = f"{LEGACY_FLASK_CACHE_PREFIX}{STOCK_CACHE_PREFIX}*"
+    stats = {"legacy": 0, "kept_flask_copy": 0, "kept_raw_copy": 0, "freed_bytes": 0}
+    try:
+        for legacy_key in DIRECT_REDIS_CLIENT.scan_iter(match=pattern, count=500):
+            name = legacy_key.decode() if isinstance(legacy_key, bytes) else legacy_key
+            raw_key = name[len(LEGACY_FLASK_CACHE_PREFIX):]
+            stats["legacy"] += 1
+            legacy_blob = cache.get(raw_key)  # Flask-Caching unwraps its own format
+            raw_blob = DIRECT_REDIS_CLIENT.get(raw_key)
+            keep = _better_stock_blob(raw_blob, legacy_blob if isinstance(legacy_blob, bytes) else None)
+            if keep is not None and keep is not raw_blob:
+                ttl = DIRECT_REDIS_CLIENT.ttl(legacy_key)
+                DIRECT_REDIS_CLIENT.setex(raw_key, ttl if ttl and ttl > 0 else 10368000, keep)
+                stats["kept_flask_copy"] += 1
+                stats["freed_bytes"] += len(raw_blob or b"")
+            else:
+                stats["kept_raw_copy"] += 1
+                stats["freed_bytes"] += len(legacy_blob or b"") if isinstance(legacy_blob, bytes) else 0
+            DIRECT_REDIS_CLIENT.delete(legacy_key)
+        _STOCK_CACHE_LEGACY_MIGRATED = True
+        print(f"STOCK_CACHE: one-copy migration done: {stats['legacy']} old Flask copies "
+              f"({stats['kept_flask_copy']} were the better copy and replaced the raw one), "
+              f"~{stats['freed_bytes'] // 1024} KB freed", file=sys.stderr)
+    except Exception as e:
+        print(f"STOCK_CACHE: one-copy migration stopped: {e} (reads keep falling back)", file=sys.stderr)
+    return stats
+
+
 def get_any_cache(ticker):
     """
     Get analysis data from cache, checking both local memory and Redis.
@@ -243,18 +356,11 @@ def get_any_cache(ticker):
         # print(f"CACHE_DEBUG: Local memory HIT for {ticker_upper}", file=sys.stderr)
         return local_data
     
-    # 2. Try Redis Cache (if available)
+    # 2. Try the stock cache (Redis when configured)
     if DIRECT_REDIS_CLIENT:
         try:
-            # Custom stock analysis key format
-            stock_cache_key = f"stock_analysis_{ticker_upper}"
-            raw_data = DIRECT_REDIS_CLIENT.get(stock_cache_key)
-            
-            if not raw_data:
-                # Also try the standard Flask-Caching key format just in case
-                flask_key = f"flask_cache_stock_analysis_{ticker_upper}"
-                raw_data = DIRECT_REDIS_CLIENT.get(flask_key)
-            
+            raw_data = read_stock_cache_blob(ticker_upper)
+
             if raw_data:
                 # Decompress and deserialize
                 try:
@@ -4385,8 +4491,7 @@ def api_portfolio_peer_swaps():
                 peer_data = None
                 try:
                     import pickle, zlib
-                    stock_cache_key = f"stock_analysis_{ticker}"
-                    cached_blob = cache.get(stock_cache_key)
+                    cached_blob = read_stock_cache_blob(ticker)
                     if cached_blob:
                         cached_obj = pickle.loads(zlib.decompress(cached_blob))
                         cached_peers = cached_obj.get('peer_comparison')
@@ -7996,8 +8101,7 @@ def chat():
         if not last_analysis and ticker:
             print(f"DEBUG: Primary cache miss. Trying FALLBACK 1: Redis stock cache for {ticker}...", file=sys.stderr)
             try:
-                stock_cache_key = f"stock_analysis_{ticker.upper()}"
-                stock_blob = cache.get(stock_cache_key)
+                stock_blob = read_stock_cache_blob(ticker)
                 if stock_blob:
                     if isinstance(stock_blob, bytes):
                         last_analysis = pickle.loads(zlib.decompress(stock_blob))
@@ -10232,8 +10336,7 @@ def get_analysis_for_ticker(tick, skip_ai_summary=False):
             try:
                 frontend_compressed = zlib.compress(pickle.dumps(cache_payload))
                 timeout_val = 10368000  # 4 months — consistent with run_batch_precache
-                cache.set(stock_cache_key, frontend_compressed, timeout=timeout_val)
-                DIRECT_REDIS_CLIENT.setex(stock_cache_key, timeout_val, frontend_compressed)
+                write_stock_cache(tick, frontend_compressed, timeout_val)
                 print(f"INFO: Successfully cached fallthrough data (no charts) for {tick} in Redis (timeout={timeout_val})", file=sys.stderr)
             except Exception as e:
                 print(f"WARN: Failed to cache fallthrough data for {tick} in Redis: {e}", file=sys.stderr)
@@ -10266,7 +10369,7 @@ def analyze():
         
         if not force_refresh:
             try:
-                cached_blob = cache.get(stock_cache_key)
+                cached_blob = read_stock_cache_blob(tick)
                 if cached_blob:
                     # Decompress and return cached result
                     if isinstance(cached_blob, bytes):
@@ -10639,9 +10742,7 @@ def analyze():
                             
                             try:
                                 frontend_compressed = zlib.compress(pickle.dumps(cache_payload))
-                                cache.set(stock_cache_key, frontend_compressed, timeout=10368000)
-                                if DIRECT_REDIS_CLIENT:
-                                    DIRECT_REDIS_CLIENT.setex(stock_cache_key, 10368000, frontend_compressed)
+                                write_stock_cache(tick, frontend_compressed, 10368000)
                                 print(f"INFO: Saved light cache (no charts) for {tick}")
                             except Exception as e:
                                 print(f"WARN: Failed to save cache for {tick}: {e}")
@@ -10800,9 +10901,7 @@ def analyze():
                                             # 6. Re-save to Redis
                                             try:
                                                 frontend_compressed = zlib.compress(pickle.dumps(cached_result))
-                                                cache.set(stock_cache_key, frontend_compressed, timeout=10368000)
-                                                if DIRECT_REDIS_CLIENT:
-                                                    DIRECT_REDIS_CLIENT.setex(stock_cache_key, 10368000, frontend_compressed)
+                                                write_stock_cache(tick, frontend_compressed, 10368000)
                                                 print(f"INFO: Updated cache with new documents + AI Summary for {tick}")
                                             except Exception as cache_save_err:
                                                 print(f"WARN: Failed to save updated cache for {tick}: {cache_save_err}")
@@ -11067,10 +11166,11 @@ def analyze():
             # Add timestamp for "Last updated" display
             result_for_frontend['cached_at'] = datetime.now().isoformat()
             
-            # Compress and store with 1-week expiry
+            # Compress and store until the next quarter boundary. This replaces
+            # the light copy get_analysis_for_ticker saved moments ago.
             frontend_compressed = zlib.compress(pickle.dumps(result_for_frontend))
-            cache.set(stock_cache_key, frontend_compressed, timeout=STOCK_CACHE_TTL)
-            print(f"INFO: Stored stock analysis in cache (Key: {stock_cache_key}, TTL: 1 week)")
+            write_stock_cache(tick, frontend_compressed, STOCK_CACHE_TTL)
+            print(f"INFO: Stored stock analysis in cache (Key: {stock_cache_key}, TTL: {STOCK_CACHE_TTL}s)")
         except Exception as e:
             print(f"WARNING: Stock cache write failed: {e}")
         
@@ -12361,13 +12461,7 @@ def run_batch_precache(job_id, tickers):
             
             try:
                 frontend_compressed = zlib.compress(pickle.dumps(light_cache_data))
-                cache.set(stock_cache_key, frontend_compressed, timeout=10368000)
-                # Also write via Direct Redis for reliable admin scanning
-                if DIRECT_REDIS_CLIENT:
-                    try:
-                        DIRECT_REDIS_CLIENT.setex(stock_cache_key, 10368000, frontend_compressed)
-                    except Exception as e:
-                        print(f"WARN: Direct Redis write failed for light cache {ticker}: {e}", file=sys.stderr)
+                write_stock_cache(ticker, frontend_compressed, 10368000)
                 print(f"LIGHT PRE-CACHE: [{i+1}/{total}] {ticker} ✓ Cached successfully ({duration_seconds}s)")
                 results.append({'ticker': ticker, 'status': 'success', 'duration_seconds': duration_seconds})
             except Exception as e:
@@ -12557,11 +12651,10 @@ def api_light_cache_tickers():
             # Use SCAN for better performance on large datasets
             cursor = 0
             while True:
-                cursor, keys = DIRECT_REDIS_CLIENT.scan(cursor, match="*stock_analysis_*", count=100)
+                cursor, keys = DIRECT_REDIS_CLIENT.scan(cursor, match=f"{STOCK_CACHE_PREFIX}*", count=100)
                 for key in keys:
                     try:
-                        # Direct Redis keys don't include the prefix used by flask_caching
-                        # but we need to check if it's a light cache
+                        # One copy per stock (see write_stock_cache): the raw key only
                         raw_data = DIRECT_REDIS_CLIENT.get(key)
                         if raw_data:
                             # Try zlib+pickle first (our manual compression format),
@@ -12629,7 +12722,7 @@ def api_clear_cache():
             if DIRECT_REDIS_CLIENT:
                 cursor = 0
                 while True:
-                    cursor, keys = DIRECT_REDIS_CLIENT.scan(cursor, match="*stock_analysis_*", count=100)
+                    cursor, keys = DIRECT_REDIS_CLIENT.scan(cursor, match=f"{STOCK_CACHE_PREFIX}*", count=100)
                     for key in keys:
                         try:
                             raw_data = DIRECT_REDIS_CLIENT.get(key)
@@ -12724,6 +12817,35 @@ def api_results_watcher_run():
     _start_results_watcher(trigger="admin")
     return jsonify({'success': True,
                     'message': 'Results watcher started. Refresh the status in a minute or two.'})
+
+
+# =====================================================================
+# Redis Health API (Admin)
+# =====================================================================
+@app.route('/api/admin/redis-health', methods=['GET'])
+@admin_required
+def api_redis_health():
+    """Redis uptime, memory, keys by kind, and the wipe/restart history."""
+    from calculations.redis_health import health
+    return jsonify(health(DIRECT_REDIS_CLIENT))
+
+
+@app.route('/api/admin/redis-health/check', methods=['POST'])
+@admin_required
+def api_redis_health_check():
+    """Run the wipe check now instead of waiting for the next 5-minute tick."""
+    from calculations import redis_health
+    if not DIRECT_REDIS_CLIENT:
+        return jsonify({'error': 'Redis is not configured on this server'}), 400
+    try:
+        event = redis_health.check(DIRECT_REDIS_CLIENT, on_wipe=_on_redis_wipe)
+    except Exception as e:
+        return jsonify({'error': f'Could not reach Redis: {e}'}), 502
+    if not event:
+        message = 'No change: the sentinel is in place and Redis has not restarted.'
+    else:
+        message = event['detail'] + (f" Rebuild: {event['rebuild']}." if event.get('rebuild') else '')
+    return jsonify({'success': True, 'event': event, 'message': message})
 
 # =====================================================================
 # BUDGET LIVE TRANSCRIPTION - SocketIO Endpoints
@@ -13223,20 +13345,14 @@ def api_watchlist_check(ticker):
 def _read_stock_cache(ticker):
     """Read the payload /analyze itself would find on the next open.
 
-    Checks the same Flask-Caching store /analyze reads at its cache-check step,
-    then falls back to get_any_cache (local + raw Redis). Needed because the
-    FULL analyze path writes only via cache.set() -- it never calls
-    set_local_cache -- so get_any_cache alone can miss a good warm.
+    Reads the stock cache first, the same place /analyze looks, then falls back
+    to get_any_cache. Not get_any_cache alone: it returns the in-process cache
+    first, which may hold a different payload (get_analysis_for_ticker stores
+    analysis_for_cache there, not the page payload).
     """
-    key = f"stock_analysis_{ticker.upper().strip()}"
-    try:
-        blob = cache.get(key)
-        if blob:
-            if isinstance(blob, bytes):
-                return pickle.loads(zlib.decompress(blob))
-            return blob
-    except Exception as e:
-        print(f"WL_WARMER: stock cache read failed for {ticker}: {e}", file=sys.stderr)
+    data = read_stock_cache(ticker)
+    if data:
+        return data
     try:
         return get_any_cache(ticker)
     except Exception:
@@ -13681,6 +13797,33 @@ def screener_daily_scheduler():
 
 # Fire daemon on process birth natively mapping alongside gunicorn worker
 threading.Thread(target=screener_daily_scheduler, daemon=True).start()
+
+
+def _on_redis_wipe(event):
+    """Redis came back empty: rebuild the watchlist now, not at 15:00 / 23:00.
+
+    The warmer's registry lived in Redis too, so after a wipe every watchlist
+    stock reads as never-warmed and the quarter cycle gap-fills all of them
+    (Financials through the full /analyze path, then the agents).
+    """
+    if not _wl_warmer():
+        return "watchlist warmer unavailable; nothing rebuilt"
+    threading.Thread(target=_watchlist_warm_cycle, args=(False,), daemon=True,
+                     name='wl-warm-after-wipe').start()
+    return "watchlist warm cycle started"
+
+
+# One copy per stock: fold the old Flask-Caching copies into stock_analysis_*.
+if DIRECT_REDIS_CLIENT:
+    threading.Thread(target=migrate_stock_cache_copies, daemon=True,
+                     name='stock-cache-migrate').start()
+
+# Watches for Redis losing its data (Azure Basic tier restarts empty when patched).
+try:
+    from calculations.redis_health import start_watchdog as _start_redis_watchdog
+    _start_redis_watchdog(DIRECT_REDIS_CLIENT, on_wipe=_on_redis_wipe)
+except Exception as _redis_wd_err:
+    print(f"WARN: Redis watchdog not started: {_redis_wd_err}", file=sys.stderr)
 
 # -----------------------------------------------------------------------
 # Live Concall Notification Watcher

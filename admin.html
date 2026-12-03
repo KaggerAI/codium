@@ -508,6 +508,50 @@
                 <div id="rw-msg" class="text-sm mt-3"></div>
             </div>
 
+            <!-- Redis health -->
+            <div id="rh-card" class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mb-8">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                    <div class="flex items-center gap-3">
+                        <h2 class="text-xl font-bold">🧠 Redis health</h2>
+                        <span id="rh-state" class="px-2 py-1 rounded-full text-xs font-medium bg-slate-600/40 text-slate-300">…</span>
+                    </div>
+                    <div class="flex items-center gap-4">
+                        <button onclick="rhCheck()" id="rh-check-btn" class="text-xs px-3 py-1.5 rounded-lg border border-slate-600 hover:border-slate-400">Check now</button>
+                        <button onclick="rhLoadStatus()" class="text-slate-400 hover:text-white transition-colors text-sm">↻ Refresh</button>
+                    </div>
+                </div>
+                <p class="text-slate-400 text-sm mb-4">
+                    Every cached analysis and agent result lives in Redis. On Azure's Basic tier Redis keeps a single copy in
+                    memory, so when Azure patches it, it restarts empty. A sentinel key checked every 5 minutes notices that,
+                    and the watchlist warmer then starts rebuilding every watchlist stock straight away. The Standard tier
+                    keeps a replica, so patching no longer empties it. Users, watchlists and portfolios are in the database,
+                    not Redis, and are never affected.
+                </p>
+                <div id="rh-summary" class="text-sm text-slate-300 space-y-1"></div>
+                <div class="grid md:grid-cols-3 gap-6 mt-4">
+                    <div>
+                        <h3 class="text-sm font-semibold text-slate-300 mb-2">Keys by kind</h3>
+                        <table class="w-full text-sm"><tbody id="rh-groups"></tbody></table>
+                    </div>
+                    <div class="md:col-span-2 overflow-x-auto">
+                        <h3 class="text-sm font-semibold text-slate-300 mb-2">Wipes and restarts</h3>
+                        <table class="w-full text-sm">
+                            <thead>
+                                <tr class="text-left text-slate-400 border-b border-slate-700">
+                                    <th class="py-2 pr-3 font-medium">Noticed</th>
+                                    <th class="py-2 pr-3 font-medium">What happened</th>
+                                    <th class="py-2 pr-3 font-medium">Keys then</th>
+                                    <th class="py-2 font-medium">Rebuild</th>
+                                </tr>
+                            </thead>
+                            <tbody id="rh-events"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div id="rh-watch" class="text-xs text-slate-500 mt-3"></div>
+                <div id="rh-msg" class="text-sm mt-3"></div>
+            </div>
+
             <!-- Overnight Pre-Caching Section -->
             <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700">
                 <div class="flex items-center justify-between mb-4">
@@ -928,6 +972,7 @@
                 refreshPrecacheJobs();
                 tlLoadStatus();
                 rwLoadStatus();
+                rhLoadStatus();
             } else if (tab === 'insights') {
                 loadInsights();
             } else if (tab === 'blog') {
@@ -1442,6 +1487,120 @@
                 msg.textContent = 'Network error: ' + e.message;
             } finally {
                 setTimeout(() => { btn.disabled = false; }, 5000);
+            }
+        }
+
+        // =====================================================================
+        // Redis health
+        // =====================================================================
+        const RH_EVENTS = {
+            wiped: ['Data wiped', 'bg-red-500/20 text-red-400'],
+            restart_kept_data: ['Restarted, data kept', 'bg-amber-500/20 text-amber-400'],
+            monitoring_started: ['Monitoring started', 'bg-slate-600/40 text-slate-300'],
+        };
+
+        // Epoch seconds -> "04 Dec, 01:05 am (3 h ago)" in IST.
+        function rhTime(ts) {
+            if (!ts) return '—';
+            return new Date(ts * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+                + ` <span class="text-slate-500">(${tlAgo(ts)})</span>`;
+        }
+
+        function rhDuration(s) {
+            if (s == null) return '?';
+            if (s < 5400) return `${Math.round(s / 60)} min`;
+            if (s < 172800) return `${Math.round(s / 3600)} h`;
+            return `${Math.round(s / 86400)} days`;
+        }
+
+        function rhBytes(n) {
+            if (!n) return '?';
+            return n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : `${Math.round(n / 1048576)} MB`;
+        }
+
+        function rhRender(d) {
+            const state = document.getElementById('rh-state');
+            const events = d.events || [];
+            const lastWipe = events.find(e => e.kind === 'wiped');
+            let pill;
+            if (!d.configured) pill = ['not configured', 'bg-slate-600/40 text-slate-300'];
+            else if (!d.connected) pill = ['unreachable', 'bg-red-500/20 text-red-400'];
+            else if (!d.sentinel) pill = ['emptied', 'bg-amber-500/20 text-amber-400'];
+            else if (lastWipe && d.now - lastWipe.detected_at < 7 * 86400) pill = [`wiped ${tlAgo(lastWipe.detected_at)}`, 'bg-amber-500/20 text-amber-400'];
+            else pill = ['healthy', 'bg-green-500/20 text-green-400'];
+            state.textContent = pill[0];
+            state.className = 'px-2 py-1 rounded-full text-xs font-medium ' + pill[1];
+
+            const lines = [];
+            if (!d.configured) {
+                lines.push('Redis is not configured on this server (local development uses an in-memory cache).');
+            } else if (!d.connected) {
+                lines.push(`<span class="text-red-400">Could not reach Redis: ${tlEsc(d.error || '')}</span>`);
+            } else {
+                const s = d.server || {}, m = d.memory || {}, k = d.keys || {}, st = d.stats || {};
+                lines.push(`Up ${rhDuration(s.uptime_seconds)} (last restart ${rhTime(s.started_at)}) · Redis ${tlEsc(s.version || '?')}`);
+                lines.push(`${(k.total ?? 0).toLocaleString('en-IN')} keys (${(k.with_expiry ?? 0).toLocaleString('en-IN')} with an expiry) · `
+                    + `memory ${rhBytes(m.used)} of ${rhBytes(m.max)}${m.percent != null ? ` (${m.percent}%)` : ''}`
+                    + ` · when full: ${tlEsc(m.policy || '?')}`);
+                lines.push(`Since the last restart: ${(st.evicted_keys ?? 0).toLocaleString('en-IN')} keys evicted for lack of memory · `
+                    + `${(st.expired_keys ?? 0).toLocaleString('en-IN')} expired · ${st.connected_clients ?? '?'} clients connected`
+                    + (st.evicted_keys ? ' <span class="text-amber-400">(memory is running out)</span>' : ''));
+                lines.push(d.sentinel ? `Sentinel in place since ${rhTime(d.sentinel.set_at)}`
+                                      : '<span class="text-amber-400">Sentinel missing: Redis was emptied after the last check. Press Check now.</span>');
+            }
+            document.getElementById('rh-summary').innerHTML = lines.map(l => `<div>${l}</div>`).join('');
+
+            const g = d.key_groups || {};
+            document.getElementById('rh-groups').innerHTML = (g.groups || []).map(([label, n]) =>
+                `<tr class="border-b border-slate-700/60"><td class="py-1.5 pr-3 text-slate-300">${tlEsc(label)}</td>`
+                + `<td class="py-1.5 text-right tabular-nums">${n.toLocaleString('en-IN')}</td></tr>`).join('')
+                + (g.complete === false ? `<tr><td colspan="2" class="py-1.5 text-xs text-slate-500">First ${g.scanned.toLocaleString('en-IN')} keys only</td></tr>` : '')
+                + (g.error ? `<tr><td colspan="2" class="py-1.5 text-xs text-red-400">${tlEsc(g.error)}</td></tr>` : '')
+                || '<tr><td class="py-1.5 text-slate-400">—</td></tr>';
+
+            document.getElementById('rh-events').innerHTML = events.map(e => {
+                const p = RH_EVENTS[e.kind] || [e.kind, 'bg-slate-600/40 text-slate-300'];
+                const when = e.redis_started_at ? `<div class="text-xs text-slate-500">Redis restarted ${rhTime(e.redis_started_at)}</div>` : '';
+                return `<tr class="border-b border-slate-700/60 align-top">
+                    <td class="py-2 pr-3 whitespace-nowrap">${rhTime(e.detected_at)}</td>
+                    <td class="py-2 pr-3"><span class="px-2 py-0.5 rounded-full text-xs font-medium ${p[1]}">${tlEsc(p[0])}</span>
+                        <div class="text-xs text-slate-400 mt-1">${tlEsc(e.detail || '')}</div>${when}</td>
+                    <td class="py-2 pr-3">${e.keys_at_detection ?? '—'}</td>
+                    <td class="py-2 text-xs text-slate-400">${tlEsc(e.rebuild || '—')}</td></tr>`;
+            }).join('') || '<tr><td colspan="4" class="py-3 text-slate-400">Nothing recorded yet. The first check runs 30 seconds after the server starts.</td></tr>';
+
+            const w = d.watchdog || {};
+            document.getElementById('rh-watch').innerHTML = !d.configured ? '' :
+                (w.running ? `Watchdog checks every ${Math.round((w.interval_seconds || 300) / 60)} min · last check ${w.last_check_at ? tlAgo(w.last_check_at) : 'not yet'}`
+                           : '<span class="text-amber-400">Watchdog not running in this process</span>')
+                + (w.last_error ? ` · <span class="text-red-400">last error: ${tlEsc(w.last_error)}</span>` : '');
+        }
+
+        async function rhLoadStatus() {
+            try {
+                const r = await fetch('/api/admin/redis-health');
+                if (!r.ok) return;
+                rhRender(await r.json());
+            } catch (e) { /* admin page still works without this card */ }
+        }
+
+        async function rhCheck() {
+            const msg = document.getElementById('rh-msg');
+            const btn = document.getElementById('rh-check-btn');
+            btn.disabled = true;
+            msg.className = 'text-sm mt-3 text-slate-400';
+            msg.textContent = 'Checking…';
+            try {
+                const r = await fetch('/api/admin/redis-health/check', { method: 'POST' });
+                const d = await r.json();
+                msg.className = 'text-sm mt-3 ' + (r.ok ? 'text-slate-400' : 'text-red-400');
+                msg.textContent = d.message || d.error || '';
+                rhLoadStatus();
+            } catch (e) {
+                msg.className = 'text-sm mt-3 text-red-400';
+                msg.textContent = 'Network error: ' + e.message;
+            } finally {
+                setTimeout(() => { btn.disabled = false; }, 3000);
             }
         }
 
