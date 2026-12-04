@@ -142,8 +142,10 @@ def read_cached_quarter(redis_client, ticker: str) -> tuple:
         q_json = (data.get("fundamentals") or {}).get("Quarterly Results")
         if not q_json:
             return "", consolidated
+        # Quarter labels only: an entry holding some other table under this
+        # name (the pre-Dec-2026 pre-cache bug) then reads as '' -> behind.
         headers = [str(h).strip() for h in json.loads(q_json).get("index", [])
-                   if h and str(h).strip()]
+                   if _quarter_key(str(h).strip())]
         return (headers[-1] if headers else ""), consolidated
     except Exception:
         return "", consolidated

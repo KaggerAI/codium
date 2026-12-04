@@ -280,6 +280,27 @@ def read_stock_cache(ticker):
         return None
 
 
+def cached_latest_quarter(payload):
+    """Newest quarter ('Sep 2026') in a cached payload's Quarterly Results, else ''.
+
+    '' means the entry has no usable quarterly table: missing, empty, or the
+    wrong table under that name (the pre-Dec-2026 light pre-cache stored
+    Screener's peer table there). Such an entry can't be served as cached.
+    Tables are stored as df.reset_index().T.to_json(orient='split'), so the
+    quarter labels are the 'index' of that JSON.
+    """
+    from fetchers.screener_fetcher import QUARTER_LABEL_RE
+    try:
+        q_json = ((payload or {}).get('fundamentals') or {}).get('Quarterly Results')
+        if not q_json or not isinstance(q_json, str):
+            return ''
+        index = json.loads(q_json).get('index', [])
+        labels = [str(h).strip() for h in index if QUARTER_LABEL_RE.match(str(h).strip())]
+        return labels[-1] if labels else ''
+    except Exception:
+        return ''
+
+
 def write_stock_cache(ticker, blob, timeout):
     """Store an already-compressed payload as the ticker's only copy. Raises on failure."""
     key = _stock_cache_key(ticker)
@@ -9986,11 +10007,19 @@ async def get_analysis_for_ticker_async(tick, skip_ai_summary=False):
     
     async def fetch_dependent_data():
         try:
-            # get_company_id runs now since it's fast and needed for valuation
-            comp_id = await get_company_id_async(tick)
+            # Valuation charts need Screener's company id, read off the page
+            # fetched above. Without one only those charts are skipped: it used
+            # to fail the whole analysis (NAM-INDIA, which search can't find).
+            try:
+                comp_id = await get_company_id_async(tick, html=screener_html)
+            except Exception as id_err:
+                comp_id = None
+                print(f"WARN: No Screener company id for {tick} ({id_err}); skipping valuation charts.", file=sys.stderr)
 
             # Valuation metrics depend on company_id
             async def fetch_all_valuation_data(is_consolidated_flag=False):
+                if not comp_id:
+                    return {}, {}
                 metric_queries = {
                     "PE Ratio": "Price to Earning-Median PE-EPS", "PB Ratio": "Price to book value-Median PBV-Book value",
                     "EV / EBITDA": "EV Multiple-Median EV Multiple-EBITDA", "Market Cap / Sales": "Market Cap to Sales-Median Market Cap to Sales-Sales",
@@ -10377,38 +10406,32 @@ def analyze():
                     else:
                         cached_result = cached_blob
                     
-                    # --- NEW: Check for Poisoned / Empty Cache ---
+                    # --- Unusable entry: no real quarterly table ---
                     cached_fund = cached_result.get('fundamentals', {})
-                    if not cached_fund or 'Quarterly Results' not in cached_fund:
-                        print(f"INFO: Cached data for {tick} is poisoned/empty. Forcing refresh.", file=sys.stderr)
+                    cached_latest_q = cached_latest_quarter(cached_result)
+                    if not cached_latest_q:
+                        print(f"INFO: Cached data for {tick} has no valid Quarterly Results table "
+                              f"(empty, or a bad pre-cache entry). Forcing refresh.", file=sys.stderr)
                         force_refresh = True
-                    
+
                     if not force_refresh:
-                        # --- NEW: Check for Quarterly Updates ---
+                        # --- Have newer quarterly results been published? ---
                         try:
-                            # Also check if the cached analysis was Consolidated
+                            from fetchers.screener_fetcher import _compare_quarter_strings
                             cached_is_consolidated = cached_result.get('is_consolidated', False)
-                            
-                            q_results_json = cached_fund.get('Quarterly Results')
-                            if q_results_json:
-                                # Parse JSON (stored with orient='split' and transposed)
-                                q_data = json.loads(q_results_json)
-                                q_headers = [str(h).strip() for h in q_data.get('index', []) if h and str(h).strip()]
-                                if q_headers:
-                                    cached_latest_q = q_headers[-1]
-                                    
-                                    # 2. Fetch latest quarter from Screener.in live (matching consolidation status)
-                                    log_progress(f"Checking for new quarterly results for {tick} (Consolidated: {cached_is_consolidated})...")
-                                    live_latest_q = asyncio.run(fetch_latest_quarter_header_async(tick, consolidated=cached_is_consolidated))
-                                    
-                                    print(f"DEBUG: Smart Refresh Check for {tick}: Cached='{cached_latest_q}' vs Live='{live_latest_q}' (Consolidated={cached_is_consolidated})")
-                                    
-                                    if live_latest_q and live_latest_q != cached_latest_q:
-                                        print(f"INFO: NEW RESULTS FOUND: {cached_latest_q} -> {live_latest_q}. Forcing refresh for {tick}.")
-                                        log_progress(f"New quarterly results ({live_latest_q}) found. Refreshing analysis...")
-                                        force_refresh = True
-                                    else:
-                                        print(f"INFO: No new results for {tick} (Latest: {cached_latest_q}).")
+                            log_progress(f"Checking for new quarterly results for {tick} (Consolidated: {cached_is_consolidated})...")
+                            live_latest_q = asyncio.run(fetch_latest_quarter_header_async(tick, consolidated=cached_is_consolidated))
+
+                            print(f"DEBUG: Smart Refresh Check for {tick}: Cached='{cached_latest_q}' vs Live='{live_latest_q}' (Consolidated={cached_is_consolidated})")
+
+                            # Only a NEWER quarter forces a refresh; a different or
+                            # older one (a stale Screener view) wouldn't be fixed by it.
+                            if live_latest_q and _compare_quarter_strings(live_latest_q, cached_latest_q) > 0:
+                                print(f"INFO: NEW RESULTS FOUND: {cached_latest_q} -> {live_latest_q}. Forcing refresh for {tick}.")
+                                log_progress(f"New quarterly results ({live_latest_q}) found. Refreshing analysis...")
+                                force_refresh = True
+                            else:
+                                print(f"INFO: No new results for {tick} (Latest: {cached_latest_q}).")
                         except Exception as check_err:
                             print(f"WARN: Smart refresh check failed for {tick}: {check_err}")
                     
@@ -10438,48 +10461,178 @@ def analyze():
                         log_progress(f"Fetching charts and remaining data for {tick}...")
                         
                         # ============================================================
-                        # FETCH ONLY MISSING DATA (TradingView, yfinance, Trendlyne)
+                        # FETCH ONLY MISSING DATA, all at once
                         # ============================================================
+                        # The light entry holds the slow parts (Screener tables,
+                        # documents, AI summary). What is left is a handful of
+                        # independent fetches: price history, yfinance, Trendlyne,
+                        # Screener's valuation charts and peers, BSE announcements.
+                        # One after another they took ~10-15 s locally and longer on
+                        # Azure; side by side the wait is about the slowest of them.
+                        # Each task gets its own copy of the request's contextvars,
+                        # as asyncio.to_thread gives the full-analysis path.
+                        light_pool = None
                         try:
-                            # Get TradingView data (charts)
-                            log_progress("Fetching TradingView price data...")
-                            from tvDatafeed import Interval
-                            # Reuse global tv instance (already authenticated)
-                            
-                            # Main price data
-                            tv_tick = tick.replace('-', '_')
-                            res = tv.get_hist(symbol=tv_tick, exchange='NSE', interval=Interval.in_daily, n_bars=1000)
-                            if res is None or res.empty:
-                                res = tv.get_hist(symbol=tv_tick, exchange='BSE', interval=Interval.in_daily, n_bars=1000)
-                            
-                            if res is None or res.empty:
-                                raise Exception(f"No price data for {tick}")
-                            
-                            # Use evaluate_ticker_signal to process data with all derived indicators
-                            # This adds EMA, RSI, ADL, etc. required for chart functions
-                            # Returns: {"Ticker": ..., "Signal": ..., "Data": df}
+                            import contextvars
+                            from concurrent.futures import ThreadPoolExecutor
                             from calculations.tech_calculations import evaluate_ticker_signal
-                            tech_result = evaluate_ticker_signal(tick)
-                            
+                            from fetchers.screener_fetcher import (get_company_id, fetch_chart_data, parse_chart_json,
+                                                                   fetch_peer_comparison_from_screener)
+                            import plotly.graph_objects as go
+
+                            # Consolidated or standalone: the cached flag, else the table names
+                            # (older entries). The valuation charts must match it.
+                            is_consolidated_light = cached_result.get('is_consolidated', False)
+                            if not is_consolidated_light and cached_fundamentals:
+                                is_consolidated_light = any("Consolidated" in name for name in cached_fundamentals.keys())
+
+                            def _light_yf_info():
+                                try:
+                                    import yfinance as yf
+                                    return yf.Ticker(f"{tick}.NS").info or {}
+                                except Exception:
+                                    return {}
+
+                            def _light_yf_metrics():
+                                try:
+                                    return get_yfinance_metrics(tick) or {}
+                                except Exception as e:
+                                    print(f"WARN: yfinance metrics failed for {tick}: {e}")
+                                    return {}
+
+                            def _light_analyst_reports():
+                                # Trendlyne analyst reports (runtime only, never pre-cached)
+                                try:
+                                    from analyst_reports.trendlyne_fetcher import fetch_analyst_reports_async
+                                    reports = asyncio.run(fetch_analyst_reports_async(tick)) or []
+                                    print(f"INFO: Fetched {len(reports)} analyst reports for {tick}")
+                                    return reports
+                                except Exception as e:
+                                    print(f"WARN: Failed to fetch analyst reports for {tick}: {e}")
+                                    traceback.print_exc()
+                                    return []
+
+                            def _light_valuation():
+                                """Screener's valuation and margin charts: (metric_charts, parsed data)."""
+                                charts, parsed = {}, {}
+                                try:
+                                    comp_id = get_company_id(tick)
+                                except Exception as e:
+                                    print(f"WARN: Valuation charts fetch failed: {e}")
+                                    return charts, parsed
+                                metric_queries = {
+                                    "PE Ratio": "Price to Earning-Median PE-EPS",
+                                    "PB Ratio": "Price to book value-Median PBV-Book value",
+                                    "EV / EBITDA": "EV Multiple-Median EV Multiple-EBITDA",
+                                    "Market Cap / Sales": "Market Cap to Sales-Median Market Cap to Sales-Sales",
+                                    "Margins": "GPM-OPM-NPM-Quarter Sales"
+                                }
+
+                                def one_chart(label, query):
+                                    try:
+                                        chart_json = fetch_chart_data(comp_id, query, consolidated=is_consolidated_light)
+                                        if not chart_json:
+                                            return
+                                        df_from_parser = parse_chart_json(chart_json)
+                                        if df_from_parser.empty:
+                                            return
+                                        df_filtered = pd.DataFrame()
+                                        if label == "PE Ratio" and "PE" in df_from_parser.columns:
+                                            df_filtered = df_from_parser[["PE"]]
+                                        elif label == "PB Ratio" and any(c in df_from_parser.columns for c in ["Price to BV", "Price to book value"]):
+                                            pb_col = "Price to BV" if "Price to BV" in df_from_parser.columns else "Price to book value"
+                                            df_filtered = df_from_parser[[pb_col]]
+                                        elif label == "EV / EBITDA" and "EV / EBITDA" in df_from_parser.columns:
+                                            df_filtered = df_from_parser[["EV / EBITDA"]]
+                                        elif label == "Market Cap / Sales" and "Market Cap / Sales" in df_from_parser.columns:
+                                            df_filtered = df_from_parser[["Market Cap / Sales"]]
+                                        elif label == "Margins":
+                                            df_filtered = df_from_parser[[c for c in ("GPM %", "OPM %", "NPM %") if c in df_from_parser.columns]]
+                                        if df_filtered.empty:
+                                            return
+                                        fig = go.Figure()
+                                        for col in df_filtered.columns:
+                                            fig.add_trace(go.Scatter(x=df_filtered.index, y=[float(v) for v in df_filtered[col]], mode='lines', name=col))
+                                        fig.update_layout(title=label, hovermode='x unified', legend=dict(orientation='h', x=0.5, xanchor='center', y=-0.2), xaxis=dict(type='date', title='Date'), yaxis=dict(title=label))
+                                        charts[label] = fig.to_json()
+                                        # Parsed data for the AI
+                                        df_for_ai = df_filtered.copy().reset_index()
+                                        for col in df_for_ai.columns:
+                                            if pd.api.types.is_datetime64_any_dtype(df_for_ai[col]):
+                                                df_for_ai[col] = df_for_ai[col].dt.strftime('%Y-%m-%d')
+                                        parsed[label] = df_for_ai.to_dict(orient='records')
+                                    except Exception as e:
+                                        print(f"WARN: Failed to fetch {label}: {e}")
+
+                                # The five charts are separate requests too (as in the full path).
+                                with ThreadPoolExecutor(max_workers=5) as chart_pool:
+                                    list(chart_pool.map(lambda lq: one_chart(*lq), metric_queries.items()))
+                                # Keep the usual chart order regardless of finish order.
+                                order = list(metric_queries)
+                                return ({k: charts[k] for k in order if k in charts},
+                                        {k: parsed[k] for k in order if k in parsed})
+
+                            def _light_bse():
+                                # BSE corporate announcements (fetched fresh, not cached)
+                                try:
+                                    return fetch_bse_announcements(tick)
+                                except Exception as ann_err:
+                                    print(f"WARN: BSE announcements fetch failed for {tick}: {ann_err}")
+                                    return {'success': False, 'categories': {}, 'total_count': 0}
+
+                            def _light_regenerate_summary():
+                                # The pre-cached AI summary failed; rebuild it from cached data.
+                                try:
+                                    tables_for_ai = {}
+                                    for k, v in cached_fundamentals.items():
+                                        try:
+                                            tables_for_ai[k] = json.loads(v) if isinstance(v, str) else v
+                                        except Exception:
+                                            tables_for_ai[k] = v
+                                    regenerated = generate_ai_company_summary(
+                                        tick, cached_result.get('company_description', ''), tables_for_ai, cached_documents)
+                                    if regenerated and 'could not be generated' not in regenerated.lower():
+                                        print(f"INFO: Successfully regenerated AI summary for {tick}")
+                                        return regenerated
+                                except Exception as e:
+                                    print(f"WARN: AI summary regeneration failed: {e}")
+                                return None
+
+                            light_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix=f"light-{tick}")
+
+                            def _submit(fn, *args):
+                                return light_pool.submit(contextvars.copy_context().run, fn, *args)
+
+                            log_progress("Fetching price data, valuation charts, peers and analyst reports...")
+                            f_tech = _submit(evaluate_ticker_signal, tick)
+                            f_yf_info = _submit(_light_yf_info)
+                            f_yf_metrics = _submit(_light_yf_metrics)
+                            f_reports = _submit(_light_analyst_reports)
+                            f_valuation = _submit(_light_valuation)
+                            f_bse = _submit(_light_bse)
+                            f_summary = _submit(_light_regenerate_summary) if summary_needs_regeneration else None
+
+                            def _light_peers():
+                                # Peer comparison from Screener (runtime). The company
+                                # name helps pick the company's own row out of the table.
+                                info = f_yf_info.result()
+                                name = info.get("longName") or info.get("shortName") or tick
+                                return fetch_peer_comparison_from_screener(tick, name)
+                            f_peers = _submit(_light_peers)
+
+                            # Price history (TradingView, with yfinance fallback inside
+                            # fetch_histogram) plus derived indicators: EMA, RSI, ADL...
+                            # It is the one piece the page can't do without.
+                            tech_result = f_tech.result()
                             if not tech_result or tech_result.get("Signal") in ["NO DATA", "INSUFFICIENT DATA"]:
                                 raise Exception(f"Failed to process price data for {tick}")
-                            
-                            df = tech_result["Data"]  # Extract the DataFrame from result
-                            
-                            # Get yfinance data - both name and key metrics (PE, PB, Dividend, ROE)
-                            yf_info = {}
-                            try:
-                                import yfinance as yf
-                                yf_ticker = yf.Ticker(f"{tick}.NS")
-                                yf_info = yf_ticker.info or {}
-                                company_name = yf_info.get("longName") or yf_info.get("shortName") or tick
-                            except:
-                                company_name = tick
-                            
-                            # Generate technical summary using tech_result (has 'Data' key)
+                            df = tech_result["Data"]  # DataFrame with all indicators
+
+                            yf_info = f_yf_info.result()
+                            company_name = yf_info.get("longName") or yf_info.get("shortName") or tick
+
                             technical_summary = generate_summary(tech_result)
-                            
-                            # Build charts using processed df with all indicators
+
                             log_progress("Building charts...")
                             close_j = build_close_figure(df, company_name, line_color='#3b82f6').to_json()
                             hl_j = build_hl_figure(df, company_name, line_color='#3b82f6').to_json()
@@ -10488,198 +10641,68 @@ def analyze():
                             adl_j = build_adl_figure(df, company_name).to_json()
                             rs_j = build_rs_figure(df, company_name).to_json()
                             rsi_div_j = build_rsi_divergence_figure(df, company_name, line_color='#3b82f6').to_json()
-                            
-                            # Get Trendlyne analyst reports (RUNTIME ONLY - not fetched during pre-caching)
-                            log_progress("Fetching analyst/brokerage reports...")
-                            try:
-                                from analyst_reports.trendlyne_fetcher import fetch_analyst_reports_async
-                                analyst_reports = asyncio.run(fetch_analyst_reports_async(tick))
-                                print(f"INFO: Fetched {len(analyst_reports)} analyst reports for {tick}")
-                            except Exception as e:
-                                print(f"WARN: Failed to fetch analyst reports for {tick}: {e}")
-                                traceback.print_exc()
-                                analyst_reports = []
-                            
-                            # Get yfinance key metrics (CMP, Market Cap, PE, PB, Dividend Yield)
-                            log_progress("Processing yfinance metrics...")
-                            yf_metrics = get_yfinance_metrics(tick)
-                            
-                            # Add PE, PB, Dividend Yield, ROE from yfinance info
+
+                            analyst_reports = f_reports.result()
+
+                            # yfinance key metrics (CMP, Market Cap), plus PE, PB, ROE from .info
+                            yf_metrics = f_yf_metrics.result()
                             if yf_info:
-                                # PE Ratio
                                 pe = yf_info.get('trailingPE') or yf_info.get('forwardPE')
                                 if pe:
                                     yf_metrics['pe_ratio'] = f"{pe:.2f}"
-                                
-                                # PB Ratio
                                 pb = yf_info.get('priceToBook')
                                 if pb:
                                     yf_metrics['pb_ratio'] = f"{pb:.2f}"
-                                
-                                # Dividend Yield - DISABLED (yfinance returns inconsistent format)
-                                # Use Screener.in as the authoritative source
-                                # div_yield = yf_info.get('dividendYield')
-                                # if div_yield:
-                                #     yf_metrics['dividend_yield'] = f"{div_yield * 100:.2f}%"
-                                
-                                # ROE
+                                # Dividend yield deliberately not taken from yfinance
+                                # (inconsistent format); Screener is authoritative.
                                 roe = yf_info.get('returnOnEquity')
                                 if roe:
                                     yf_metrics['roe'] = f"{roe * 100:.2f}%"
-                            
-                            # Merge: Screener cached values take priority for financial metrics
+
+                            # Screener's cached values take priority for financial metrics;
                             # yfinance only provides market_cap, industry, sector, current_price
-                            merged_key_metrics = {**cached_key_metrics}  # Start with Screener data
-                            # Only override with yfinance for these specific fields
+                            merged_key_metrics = {**cached_key_metrics}
                             for key in ['market_cap', 'industry', 'sector', 'current_price']:
                                 if yf_metrics.get(key) and yf_metrics[key] != 'N/A':
                                     merged_key_metrics[key] = yf_metrics[key]
-                            
-                            # Determine if we should use consolidated metrics for charts
-                            # Check cached results first, otherwise detect from table names
-                            is_consolidated_light = cached_result.get('is_consolidated', False)
-                            if not is_consolidated_light and cached_fundamentals:
-                                # Fallback detection for older cache entries
-                                for table_name in cached_fundamentals.keys():
-                                    if "Consolidated" in table_name:
-                                        is_consolidated_light = True
-                                        break
-                            
-                            # Get Valuation & Margin charts from Screener.in
-                            log_progress("Fetching valuation charts...")
-                            metric_charts = {}
-                            parsed_valuation_data = {}
+
+                            metric_charts, parsed_valuation_data = f_valuation.result()
+
                             try:
-                                from fetchers.screener_fetcher import get_company_id, fetch_chart_data, parse_chart_json
-                                import plotly.graph_objects as go
-                                
-                                comp_id = get_company_id(tick)
-                                if comp_id:
-                                    metric_queries = {
-                                        "PE Ratio": "Price to Earning-Median PE-EPS",
-                                        "PB Ratio": "Price to book value-Median PBV-Book value",
-                                        "EV / EBITDA": "EV Multiple-Median EV Multiple-EBITDA",
-                                        "Market Cap / Sales": "Market Cap to Sales-Median Market Cap to Sales-Sales",
-                                        "Margins": "GPM-OPM-NPM-Quarter Sales"
-                                    }
-                                    
-                                    for label, query in metric_queries.items():
-                                        try:
-                                            chart_json = fetch_chart_data(comp_id, query, consolidated=is_consolidated_light)
-                                            if chart_json:
-                                                df_from_parser = parse_chart_json(chart_json)
-                                                if not df_from_parser.empty:
-                                                    df_filtered = pd.DataFrame()
-                                                    
-                                                    if label == "PE Ratio" and "PE" in df_from_parser.columns:
-                                                        df_filtered = df_from_parser[["PE"]]
-                                                    elif label == "PB Ratio" and any(c in df_from_parser.columns for c in ["Price to BV", "Price to book value"]):
-                                                        pb_col = "Price to BV" if "Price to BV" in df_from_parser.columns else "Price to book value"
-                                                        df_filtered = df_from_parser[[pb_col]]
-                                                    elif label == "EV / EBITDA" and "EV / EBITDA" in df_from_parser.columns:
-                                                        df_filtered = df_from_parser[["EV / EBITDA"]]
-                                                    elif label == "Market Cap / Sales" and "Market Cap / Sales" in df_from_parser.columns:
-                                                        df_filtered = df_from_parser[["Market Cap / Sales"]]
-                                                    elif label == "Margins":
-                                                        df_filtered = df_from_parser[[c for c in ("GPM %","OPM %","NPM %") if c in df_from_parser.columns]]
-                                                    
-                                                    if not df_filtered.empty:
-                                                        # Build chart
-                                                        fig = go.Figure()
-                                                        for col in df_filtered.columns:
-                                                            fig.add_trace(go.Scatter(x=df_filtered.index, y=[float(v) for v in df_filtered[col]], mode='lines', name=col))
-                                                        fig.update_layout(title=label, hovermode='x unified', legend=dict(orientation='h', x=0.5, xanchor='center', y=-0.2), xaxis=dict(type='date', title='Date'), yaxis=dict(title=label))
-                                                        metric_charts[label] = fig.to_json()
-                                                        
-                                                        # Store parsed data for AI
-                                                        df_for_ai = df_filtered.copy().reset_index()
-                                                        for col in df_for_ai.columns:
-                                                            if pd.api.types.is_datetime64_any_dtype(df_for_ai[col]):
-                                                                df_for_ai[col] = df_for_ai[col].dt.strftime('%Y-%m-%d')
-                                                        parsed_valuation_data[label] = df_for_ai.to_dict(orient='records')
-                                        except Exception as e:
-                                            print(f"WARN: Failed to fetch {label}: {e}")
-                            except Exception as e:
-                                print(f"WARN: Valuation charts fetch failed: {e}")
-                            
-                            # ============================================================
-                            # FETCH PEER COMPARISON DATA FROM SCREENER.IN (runtime)
-                            # ============================================================
-                            log_progress("Fetching peer comparison data...")
-                            try:
-                                from fetchers.screener_fetcher import fetch_peer_comparison_from_screener
-                                # Use sync wrapper because analyze() is a sync Flask route
-                                screener_peer_data = fetch_peer_comparison_from_screener(tick, company_name)
+                                screener_peer_data = f_peers.result()
                                 peer_comparison_data = screener_peer_data.get('peers', [])
                                 screener_company_row = screener_peer_data.get('company', {})
-                                
-                                # Priority Merge for Company Metrics (Light Cache)
-                                # Priority: Screener Cached > yfinance > Screener Peer Table
+
+                                # Company metrics priority: Screener cached > yfinance > Screener peer table
                                 final_metrics = {}
                                 metric_keys = ['market_cap', 'cmp', 'current_price', 'pe_ratio', 'pb_ratio', 'dividend_yield', 'roce', 'roe', 'sales_growth_yoy', 'ebitda_growth_yoy', 'npm']
-                                
                                 for mk in metric_keys:
-                                    val = cached_key_metrics.get(mk) # Priority 1: Screener Cached
+                                    val = cached_key_metrics.get(mk)
                                     if is_na(val):
-                                        val = yf_metrics.get(mk) # Priority 2: yfinance
+                                        val = yf_metrics.get(mk)
                                     if is_na(val):
-                                        # Special mapping for screener peer table keys
                                         peer_key_map = {'cmp': 'cmp', 'current_price': 'cmp'}
-                                        pk = peer_key_map.get(mk, mk)
-                                        val = screener_company_row.get(pk) # Priority 3: Screener Peer Table
-                                    
+                                        val = screener_company_row.get(peer_key_map.get(mk, mk))
                                     final_metrics[mk] = val if not is_na(val) else 'N/A'
 
-                                # Build peer_comparison structure for frontend
                                 peer_comparison = {
-                                    'company': {
-                                        'ticker': tick,
-                                        'name': company_name,
-                                        **final_metrics
-                                    },
+                                    'company': {'ticker': tick, 'name': company_name, **final_metrics},
                                     'peers': peer_comparison_data
                                 }
                                 print(f"INFO: Fetched peer comparison from Screener.in with {len(peer_comparison_data)} peers for {tick}")
                             except Exception as e:
                                 print(f"WARN: Failed to fetch peer comparison from Screener.in: {e}")
                                 traceback.print_exc()
-                                # Fallback to yfinance only
+                                # Fall back to yfinance only
                                 peer_comparison = {
-                                    'company': {
-                                        'ticker': tick,
-                                        'name': company_name,
-                                        **yf_metrics
-                                    },
+                                    'company': {'ticker': tick, 'name': company_name, **yf_metrics},
                                     'peers': []
                                 }
-                            
-                            # REGENERATE AI SUMMARY if it failed during light cache
-                            if summary_needs_regeneration:
+
+                            if f_summary is not None:
                                 log_progress("Regenerating AI summary...")
-                                try:
-                                    # Convert cached fundamentals to AI context format
-                                    tables_for_ai = {}
-                                    for k, v in cached_fundamentals.items():
-                                        try:
-                                            tables_for_ai[k] = json.loads(v) if isinstance(v, str) else v
-                                        except:
-                                            tables_for_ai[k] = v
-                                    
-                                    # Get company description from cached data or use empty
-                                    company_desc = cached_result.get('company_description', '')
-                                    
-                                    regenerated_summary = generate_ai_company_summary(
-                                        tick, 
-                                        company_desc, 
-                                        tables_for_ai, 
-                                        cached_documents
-                                    )
-                                    if regenerated_summary and 'could not be generated' not in regenerated_summary.lower():
-                                        cached_company_summary = regenerated_summary
-                                        print(f"INFO: Successfully regenerated AI summary for {tick}")
-                                except Exception as e:
-                                    print(f"WARN: AI summary regeneration failed: {e}")
-                            
+                                cached_company_summary = f_summary.result() or cached_company_summary
+
                             # Build complete result using cached + fetched data
                             result_for_frontend = {
                                 'ticker': tick,
@@ -10700,9 +10723,13 @@ def analyze():
                                 'valuation_and_margin_data': parsed_valuation_data,  # For AI chatbot access
                                 'key_metrics': merged_key_metrics,  # MERGED: yfinance + cached
                                 'peer_comparison': peer_comparison,  # FETCHED AT RUNTIME via AI
-                                'analyst_reports': analyst_reports
+                                'analyst_reports': analyst_reports,
+                                # Carried over so the re-saved entry keeps them: the next
+                                # visit's quarter check needs the consolidated flag.
+                                'is_consolidated': is_consolidated_light,
+                                'company_description': cached_result.get('company_description', ''),
                             }
-                            
+
                             # Generate AI Scores (need analysis_for_cache)
                             log_progress("Generating AI scores...")
                             # Convert cached fundamentals back for AI context
@@ -10819,19 +10846,19 @@ def analyze():
                             # Save to global for debug/schema viewing
                             last_analysis = analysis_for_cache
                             
-                            # ── BSE Corporate Announcements (fetched fresh, not cached) ──
-                            try:
-                                result_for_frontend['bse_announcements'] = fetch_bse_announcements(tick)
-                            except Exception as ann_err:
-                                print(f"WARN: BSE announcements fetch failed for {tick}: {ann_err}")
-                                result_for_frontend['bse_announcements'] = {'success': False, 'categories': {}, 'total_count': 0}
-                            
+                            # ── BSE Corporate Announcements (fetched above, alongside the rest) ──
+                            result_for_frontend['bse_announcements'] = f_bse.result()
+
                             return jsonify(sanitize_for_json(result_for_frontend))
-                            
+
                         except Exception as e:
                             print(f"ERROR: Light cache completion failed for {tick}: {e}")
                             traceback.print_exc()
                             # Fall through to full analysis below
+                        finally:
+                            # Don't wait on leftovers when falling through; they finish on their own.
+                            if light_pool is not None:
+                                light_pool.shutdown(wait=False)
                     
                     elif not force_refresh:
                         # ============================================================
@@ -12371,7 +12398,14 @@ def run_batch_precache(job_id, tickers):
                 
                 # Fetch tables (returns dict of DataFrames), company description, and top ratios
                 tables_from_screener, company_description, top_ratios, is_consolidated_screener, peer_data_from_screener = fetch_consolidated(ticker)
-                
+
+                # Never cache a page whose quarterly table we couldn't read:
+                # /analyze can't serve such an entry and would run a full analysis.
+                from fetchers.screener_fetcher import latest_quarter_in_table
+                q_table = (tables_from_screener or {}).get('Quarterly Results')
+                if q_table is None or not latest_quarter_in_table(q_table):
+                    raise ValueError("Screener page has no readable Quarterly Results table; not caching")
+
                 # Parse the fundamentals - convert DataFrames to JSON for frontend
                 fund_data_for_frontend = {}
                 fund_data_for_ai_context = {}
@@ -12402,14 +12436,11 @@ def run_batch_precache(job_id, tickers):
                 print(f"LIGHT PRE-CACHE: [{i+1}/{total}] {ticker} - Screener.in data fetched ✓")
                 
             except Exception as e:
+                # Stop here: an entry without Screener data is useless, and
+                # writing one would overwrite a good entry already cached.
                 print(f"LIGHT PRE-CACHE: [{i+1}/{total}] {ticker} - Screener.in failed: {e}")
                 traceback.print_exc()
-                fund_data_for_frontend = {}
-                fund_data_for_ai_context = {}
-                latest_documents = []
-                key_metrics = {}
-                company_description = ""
-                peer_data_from_screener = None
+                raise
             
             # ============================================================
             # STEP 2: Generate AI Summary from fundamentals

@@ -50,25 +50,19 @@ HEADERS = {
     "Accept-Encoding": "gzip, deflate, br",
     "Connection": "keep-alive",
 }
-LABELS = {
-    1: "Quarterly Results",
-    2: "Annual Results",
-    3: "Sales Growth Pattern",
-    4: "Profit Growth Pattern",
-    5: "Stock Price Growth Pattern",
-    6: "ROE Pattern",
-    7: "Balance Sheet",
-    8: "Cash Flow",
-    9: "Financial Ratios",
-    10: "Quarterly Shareholding Pattern",
-    11: "Annual Shareholding Pattern",
+# Screener's financial tables, each found by the id of the section holding it.
+# Never by position: since early Dec 2026 Screener renders the peer table ahead
+# of them, and labelling tables by their order on the page then stored the peer
+# table as "Quarterly Results" for every stock the light pre-cache touched.
+FINANCIAL_SECTIONS = {
+    "Quarterly Results": "#quarters",
+    "Annual Results": "#profit-loss",
+    "Balance Sheet": "#balance-sheet",
+    "Cash Flow": "#cash-flow",
+    "Financial Ratios": "#ratios",
 }
-PATTERNS = [
-    "Sales Growth Pattern",
-    "Profit Growth Pattern",
-    "Stock Price Growth Pattern",
-    "ROE Pattern",
-]
+
+QUARTER_LABEL_RE = re.compile(r'^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}$', re.IGNORECASE)
 
 # --- Helper and Fetching Functions ---
 
@@ -120,9 +114,7 @@ def _extract_latest_quarter_from_soup(soup: BeautifulSoup) -> str:
             if table_html:
                 headers = table_html.select("th")
                 if headers:
-                    import re as _re
-                    qp = _re.compile(r'^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}$', _re.IGNORECASE)
-                    valid = [h.get_text(strip=True) for h in headers if qp.match(h.get_text(strip=True))]
+                    valid = [h.get_text(strip=True) for h in headers if QUARTER_LABEL_RE.match(h.get_text(strip=True))]
                     if valid:
                         return valid[-1]
     except Exception:
@@ -130,20 +122,67 @@ def _extract_latest_quarter_from_soup(soup: BeautifulSoup) -> str:
     return ""
 
 
+def latest_quarter_in_table(df) -> str:
+    """The newest quarter column ('Sep 2026') of a parsed Quarterly Results table.
+
+    '' when no column is a quarter label, i.e. the table is not quarterly results.
+    """
+    try:
+        labels = [str(c).strip() for c in df.columns if QUARTER_LABEL_RE.match(str(c).strip())]
+    except Exception:
+        return ""
+    return labels[-1] if labels else ""
+
+
+def _parse_financial_sections(soup: BeautifulSoup, ticker: str) -> dict:
+    """Parse the FINANCIAL_SECTIONS tables out of a Screener company page."""
+    import io
+    tables = {}
+    for label, selector in FINANCIAL_SECTIONS.items():
+        section_div = soup.select_one(selector)
+        if not section_div:
+            log_progress(f"Could not find section with selector '{selector}' for {ticker}.")
+            continue
+        table_html = section_div.select_one(".data-table")
+        if not table_html:
+            log_progress(f"Found section for '{label}' but no data-table inside for {ticker}.")
+            continue
+        try:
+            df_list = pd.read_html(io.StringIO(str(table_html)))
+            if df_list:
+                tables[label] = clean_df(df_list[0])
+        except Exception as e:
+            log_progress(f"Could not parse table for '{label}' for {ticker}. Error: {e}")
+    return tables
+
+
+def company_id_from_html(html) -> int | None:
+    """Screener's company id from a company page (its data-company-id attribute).
+
+    This is the id the chart API takes, the same one the search API returns, and
+    unlike search it is always there: search finds nothing for some symbols
+    (NAM-INDIA).
+    """
+    if not html:
+        return None
+    m = re.search(r'data-company-id="(\d+)"', html if isinstance(html, str) else str(html))
+    return int(m.group(1)) if m else None
+
+
 def _compare_quarter_strings(q1: str, q2: str) -> int:
     """Compare two quarter strings like 'Mar 2026' and 'Sep 2025'.
     Returns: 1 if q1 is newer, -1 if q2 is newer, 0 if same or unparseable."""
-    try:
-        from dateutil import parser as dateparser
-        d1 = dateparser.parse(q1)
-        d2 = dateparser.parse(q2)
-        if d1 and d2:
-            if d1 > d2: return 1
-            elif d1 < d2: return -1
-            else: return 0
-    except Exception:
-        pass
-    return 0
+    months = {m: i for i, m in enumerate(
+        ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+
+    def key(q):
+        q = (q or "").strip()
+        return int(q[-4:]) * 100 + months[q[:3].lower()] if QUARTER_LABEL_RE.match(q) else 0
+
+    k1, k2 = key(q1), key(q2)
+    if not k1 or not k2 or k1 == k2:
+        return 0
+    return 1 if k1 > k2 else -1
 
 
 def _inject_schedules_sync(tables: dict, soup: BeautifulSoup, cid: str):
@@ -528,33 +567,10 @@ async def fetch_consolidated_async(ticker: str, return_html: bool = False) -> tu
     except Exception as e:
         log_progress(f"WARN: Could not parse company description. Reason: {e}")
 
-    # This mapping is the key. We find each section by its unique ID.
-    SECTIONS_TO_FIND = {
-        "Quarterly Results": "#quarters",
-        "Annual Results": "#profit-loss",
-        "Balance Sheet": "#balance-sheet",
-        "Cash Flow": "#cash-flow",
-        "Financial Ratios": "#ratios",
-    }
-
     import io
 
-    for label, selector in SECTIONS_TO_FIND.items():
-        section_div = soup.select_one(selector)
-        if section_div:
-            # Find the actual data table within the section
-            table_html = section_div.select_one(".data-table")
-            if table_html:
-                try:
-                    df_list = await asyncio.to_thread(pd.read_html, io.StringIO(str(table_html)))
-                    if df_list:
-                        tables[label] = clean_df(df_list[0])
-                except Exception as e:
-                    log_progress(f"Could not parse table for '{label}' for {ticker}. Error: {e}")
-            else:
-                log_progress(f"Found section for '{label}' but no data-table inside for {ticker}.")
-        else:
-             log_progress(f"Could not find section with selector '{selector}' for {ticker}.")
+    # Each table is found by its section's id (see FINANCIAL_SECTIONS).
+    tables = await asyncio.to_thread(_parse_financial_sections, soup, ticker)
 
     # Parse Shareholding Pattern explicitly (can contain Quarterly and Annual)
     shareholding_div = soup.select_one("#shareholding")
@@ -636,24 +652,8 @@ async def fetch_latest_quarter_header_async(ticker: str, consolidated: bool = Fa
         print(f"DEBUG: fetch_latest_quarter exception for {ticker}: {e}")
         return ""
 
-    soup = BeautifulSoup(text, 'html.parser')
-    quarters_section = soup.select_one("#quarters")
-    if quarters_section:
-        table_html = quarters_section.select_one(".data-table")
-        if table_html:
-            try:
-                # Use a fast way to get just the headers
-                # pd.read_html can be slow, but for a single small table it's fine
-                # Alternatively, we can just use BeautifulSoup to find the last th
-                headers = table_html.select("th")
-                if headers:
-                    # Filter out empty headers and get the last one
-                    valid_headers = [h.get_text(strip=True) for h in headers if h.get_text(strip=True)]
-                    if valid_headers:
-                        return valid_headers[-1]
-            except Exception as e:
-                print(f"DEBUG: Error parsing quarter header for {ticker}: {e}")
-    return ""
+    # Only a real quarter label ('Sep 2026') counts, never some other header.
+    return _extract_latest_quarter_from_soup(BeautifulSoup(text, 'html.parser'))
 
 # async def fetch_consolidated_async(ticker: str) -> tuple[dict[str, pd.DataFrame], str]:
 #     """
@@ -809,10 +809,9 @@ def fetch_consolidated(ticker: str) -> tuple[dict[str, pd.DataFrame], str, dict,
     # --- Top Ratios Scraping ---
     top_ratios = scrape_top_ratios(soup)
 
-    # --- Main financial tables ---
+    # --- Main financial tables, each found by its section's id ---
     import io
-    raw = pd.read_html(io.StringIO(text))
-    tables = {LABELS.get(i): clean_df(df) for i, df in enumerate(raw, start=1) if LABELS.get(i)}
+    tables = _parse_financial_sections(soup, ticker)
 
     shareholding_div = soup.select_one("#shareholding")
     if shareholding_div:
@@ -911,55 +910,101 @@ def fetch_consolidated(ticker: str) -> tuple[dict[str, pd.DataFrame], str, dict,
 
     return tables, description, top_ratios, is_consolidated, _strip_private_peer_keys(peer_data)
 
-async def get_company_id_async(ticker: str) -> int:
-    import urllib.parse
+_COMPANY_SEARCH_URL = "https://www.screener.in/api/company/search/"
+
+
+def _company_search_urls(ticker: str) -> list:
+    queries = [ticker]
+    if '-' in ticker:
+        queries += [ticker.replace('-', ' '), ticker.replace('-', '')]
+    return [f"{_COMPANY_SEARCH_URL}?{urllib.parse.urlencode({'q': q})}" for q in queries]
+
+
+def _search_results(text, status_code) -> list:
     import json
-    url = "https://www.screener.in/api/company/search/"
-    
-    async def _search(q):
-        encoded_params = urllib.parse.urlencode({"q": q})
-        full_url = f"{url}?{encoded_params}"
-        text, final_url, status_code = await _stealth_get_html_async(full_url)
-        if status_code == 200 and text:
-            try:
-                return json.loads(text)
-            except Exception:
-                pass
-        return []
+    if status_code == 200 and text:
+        try:
+            data = json.loads(text)
+            return data if isinstance(data, list) else []
+        except Exception:
+            pass
+    return []
 
-    data = await _search(ticker)
-    if not data and '-' in ticker:
-        data = await _search(ticker.replace('-', ' '))
-        if not data:
-            data = await _search(ticker.replace('-', ''))
-            
-    if not data: raise ValueError(f"No company found for ticker '{ticker}'")
-    return data[0]["id"]
 
-def get_company_id(ticker: str) -> int:
-    import urllib.parse
-    import json
-    url = "https://www.screener.in/api/company/search/"
-    
-    def _search(q):
-        encoded_params = urllib.parse.urlencode({"q": q})
-        full_url = f"{url}?{encoded_params}"
-        text, final_url, status_code = _stealth_get_html(full_url)
-        if status_code == 200 and text:
-            try:
-                return json.loads(text)
-            except Exception:
-                pass
-        return []
+def _search_hit_for_ticker(results: list, ticker: str):
+    """The id of the search result whose page is /company/<ticker>/, else None."""
+    want = ticker.strip().upper()
+    for r in results or []:
+        parts = [p for p in str(r.get('url') or '').upper().split('/') if p]
+        if len(parts) >= 2 and parts[0] == 'COMPANY' and parts[1] == want and r.get('id'):
+            return r['id']
+    return None
 
-    data = _search(ticker)
-    if not data and '-' in ticker:
-        data = _search(ticker.replace('-', ' '))
-        if not data:
-            data = _search(ticker.replace('-', ''))
-            
-    if not data: raise ValueError(f"No company found for ticker '{ticker}'")
-    return data[0]["id"]
+
+async def get_company_id_async(ticker: str, html: str = None) -> int:
+    """Screener's company id for a ticker (the id the chart API takes).
+
+    Tried in order: the company page the caller already has (html), a search
+    result pointing at /company/<ticker>/, the company page fetched now, and
+    last the first search result. Search alone finds nothing for some symbols
+    (NAM-INDIA), and its first result can be a different company.
+    """
+    cid = company_id_from_html(html)
+    if cid:
+        return cid
+    first = None
+    for url in _company_search_urls(ticker):
+        try:
+            text, _, status_code = await _stealth_get_html_async(url)
+        except Exception as e:
+            log_progress(f"Company search failed for {ticker}: {e}")
+            continue
+        results = _search_results(text, status_code)
+        hit = _search_hit_for_ticker(results, ticker)
+        if hit:
+            return hit
+        if first is None and results:
+            first = results[0].get('id')
+    try:
+        text, _, status_code = await _stealth_get_html_async(f"https://www.screener.in/company/{ticker}/")
+        cid = company_id_from_html(text) if status_code == 200 else None
+        if cid:
+            return cid
+    except Exception as e:
+        log_progress(f"Company page fetch for the id failed for {ticker}: {e}")
+    if first:
+        return first
+    raise ValueError(f"No company found for ticker '{ticker}'")
+
+
+def get_company_id(ticker: str, html: str = None) -> int:
+    """Sync twin of get_company_id_async; same lookup order."""
+    cid = company_id_from_html(html)
+    if cid:
+        return cid
+    first = None
+    for url in _company_search_urls(ticker):
+        try:
+            text, _, status_code = _stealth_get_html(url)
+        except Exception as e:
+            log_progress(f"Company search failed for {ticker}: {e}")
+            continue
+        results = _search_results(text, status_code)
+        hit = _search_hit_for_ticker(results, ticker)
+        if hit:
+            return hit
+        if first is None and results:
+            first = results[0].get('id')
+    try:
+        text, _, status_code = _stealth_get_html(f"https://www.screener.in/company/{ticker}/")
+        cid = company_id_from_html(text) if status_code == 200 else None
+        if cid:
+            return cid
+    except Exception as e:
+        log_progress(f"Company page fetch for the id failed for {ticker}: {e}")
+    if first:
+        return first
+    raise ValueError(f"No company found for ticker '{ticker}'")
 
 async def fetch_chart_data_async(client: httpx.AsyncClient, company_id: int, query: str, days: int = 10000, consolidated: bool = False) -> dict:
     url = f"https://www.screener.in/api/company/{company_id}/chart/"
@@ -3025,29 +3070,52 @@ def _parse_peer_table(soup, ticker: str, company_name: str = None) -> dict:
         # Screener slug for each data row, from the company link
         # (e.g. /company/IGIL/consolidated/ -> IGIL). Used to identify the
         # target exactly. Only trusted if it lines up 1:1 with the parsed rows.
+        # Since Dec 2026 a row can also hold links to BSE filings (segment
+        # sources), so only a /company/ link identifies it, and the name cell
+        # carries a tooltip whose text read_html glues onto the name.
         row_slugs = []
         row_paths = []
+        row_names = []
         for tr in table.find_all("tr"):
-            if not tr.find_all("td"):
+            tds = tr.find_all("td")
+            if not tds:
                 continue  # header row
-            link = tr.find("a", href=True)
+            # The name cell's link, else any /company/ link in the row: the
+            # segment "Source" links in later cells point at the row's company.
+            name_link = next((a for a in tds[0].find_all("a", href=True)
+                              if a["href"].startswith("/company/")), None)
+            link = name_link or next((a for a in tr.find_all("a", href=True)
+                                      if a["href"].startswith("/company/")), None)
             slug = None
             path = None
             if link:
-                href = link["href"]
-                parts = [p for p in href.split("/") if p]
-                if href.startswith("/company/") and len(parts) >= 2:
+                parts = [p for p in link["href"].split("/") if p]
+                if len(parts) >= 2:
                     slug = parts[1].upper()
-                    path = href
+                    path = link["href"]
+            if name_link:
+                name = name_link.get_text(" ", strip=True)
+            else:
+                # Unlinked name (the page's own company, or the Median row):
+                # the cell's own text, without the tooltip's.
+                holder = tds[0].find("div") or tds[0]
+                name = " ".join(s.strip() for s in holder.find_all(string=True, recursive=False) if s.strip())
             row_slugs.append(slug)
             row_paths.append(path)
+            row_names.append(name or None)
 
-        
+
         # Convert to list of dicts
         records = df.to_dict('records')
-        
+
         if not records:
             return {'company': {}, 'peers': [], 'target_identified': False, 'match_method': 'none'}
+
+        # Clean names (no tooltip text), when rows line up 1:1 with the records
+        if len(row_names) == len(records):
+            for record, clean_name in zip(records, row_names):
+                if clean_name and 'name' in record:
+                    record['name'] = clean_name
         
         # =====================================================================
         # IMPROVED: Two-pass company identification with fuzzy name matching
@@ -3095,6 +3163,17 @@ def _parse_peer_table(soup, ticker: str, company_name: str = None) -> dict:
                     match_method = 'slug'
                     print(f"DEBUG: Found company by Screener link: '{record_names[i][1]}' -> /company/{slug}/")
                     break
+
+        # STRATEGY 0b: Screener doesn't link a company to its own page, so on
+        # the company's page its row is the one company row without a link
+        # (when its row has no segment "Source" links to give it one).
+        if company_index is None and len(row_slugs) == len(records):
+            unlinked = [i for i, slug in enumerate(row_slugs)
+                        if not slug and not str(record_names[i][1] or '').lower().startswith('median')]
+            if len(unlinked) == 1 and any(row_slugs):
+                company_index = unlinked[0]
+                match_method = 'unlinked_row'
+                print(f"DEBUG: Found company as the page's own (unlinked) row: '{record_names[company_index][1]}'")
 
         # STRATEGY 1: Fuzzy match using company_name (if provided)
         if company_name and company_index is None:
