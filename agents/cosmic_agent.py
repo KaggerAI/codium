@@ -483,6 +483,14 @@ Now produce the complete Cosmic Macro Intelligence Report as a single JSON objec
 
         store_latest_result("cosmic", _cache_key_for(region_focus), result_data)
 
+        # Forward ledger: store_latest_result overwrites, so this append-only record is the only
+        # history of published calls (needed to score or trade them later). Never raises.
+        try:
+            from agents import cosmic_ledger
+            cosmic_ledger.record_report(result_data)
+        except Exception as le:
+            print("COSMIC_LEDGER: import/record failed: %s" % le, file=sys.stderr)
+
         update_agent_job(job_id, {
             "status": "complete",
             "progress": "Analysis complete!",

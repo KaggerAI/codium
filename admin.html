@@ -237,6 +237,7 @@
         }
     </style>
     <script src="/scale_ui.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
 </head>
 
 <body class="kg-native-dark gradient-bg min-h-screen text-white">
@@ -274,6 +275,14 @@
                         class="px-4 py-1.5 rounded-md text-sm font-medium transition-all text-slate-400 hover:text-white border-l border-slate-700 ml-1 pl-5">
                         🔭 Backtest
                     </button>
+                    <button onclick="switchTab('dip')" id="btn-tab-dip"
+                        class="px-4 py-1.5 rounded-md text-sm font-medium transition-all text-slate-400 hover:text-white border-l border-slate-700 ml-1 pl-5">
+                        📉 Dip strategy · backtest
+                    </button>
+                    <button onclick="switchTab('diplive')" id="btn-tab-diplive"
+                        class="px-4 py-1.5 rounded-md text-sm font-medium transition-all text-slate-400 hover:text-white">
+                        🎯 Dip strategy · live
+                    </button>
                 </div>
                 <div class="adm-right relative flex items-center space-x-4">
                     <button class="kg-theme-toggle text-slate-300" data-kg-theme-toggle></button>
@@ -305,6 +314,14 @@
         <button onclick="switchTab('backtest')" id="mobile-btn-tab-backtest"
             class="flex-1 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400">
             Backtest
+        </button>
+        <button onclick="switchTab('dip')" id="mobile-btn-tab-dip"
+            class="flex-1 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400">
+            Dip BT
+        </button>
+        <button onclick="switchTab('diplive')" id="mobile-btn-tab-diplive"
+            class="flex-1 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400">
+            Dip live
         </button>
     </div>
 
@@ -943,13 +960,365 @@
                     </ul>
                 </div>
             </div>
+
+            <!-- Forward ledger of published (AI-written) Cosmic Macro reports -->
+            <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mt-8">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                    <h2 class="text-xl font-bold">📒 Published report ledger</h2>
+                    <div class="flex items-center gap-4 text-sm">
+                        <a href="/api/admin/cosmic-ledger/calls?format=csv" class="text-slate-400 hover:text-white">⬇ All calls (CSV)</a>
+                        <button onclick="lgLoad()" class="text-slate-400 hover:text-white transition-colors">↻ Refresh</button>
+                    </div>
+                </div>
+                <p class="text-slate-400 text-sm mb-4">
+                    Every Cosmic Macro report the AI model publishes is saved here, with each call it made and the inputs it saw, from 4 Dec 2026.
+                    The model can't be backtested (it already knows the past), so this record, scored as time passes, is the only test of the published calls.
+                </p>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="text-left text-slate-400 border-b border-slate-700">
+                                <th class="py-2 pr-3 font-medium">Published (IST)</th>
+                                <th class="py-2 pr-3 font-medium">Focus</th>
+                                <th class="py-2 pr-3 font-medium">Model</th>
+                                <th class="py-2 pr-3 font-medium text-right">Crystal-ball calls</th>
+                                <th class="py-2 pr-3 font-medium text-right">Trigger dates</th>
+                                <th class="py-2 pr-3 font-medium text-right">Took</th>
+                                <th class="py-2 font-medium"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="lg-body"><tr><td colspan="7" class="py-3 text-slate-500">Loading…</td></tr></tbody>
+                    </table>
+                </div>
+                <div id="lg-calls" class="hidden mt-6"></div>
+            </div>
+        </div>
+
+        <!-- Tab 6: Dip-buy strategy on Cosmic engine calls -->
+        <div id="tab-content-dip" class="hidden dip-root">
+            <style>
+                .dip-root { --dip-s1:#257de0; --dip-s2:#f47230; --dip-s3:#00b894; --dip-s4:#f2a600; --dip-s5:#ee7fac; --dip-s6:#008a17; --dip-s7:#6a4ce2; --dip-s8:#ec4647;
+                    --dip-pos:#2370cd; --dip-neg:#dc3c3d; --dip-mid:#efefef; }
+                html:not([data-theme="light"]) .dip-root { --dip-s1:#338ced; --dip-s2:#e76624; --dip-s3:#00a888; --dip-s4:#d28e05; --dip-s5:#e24d8b; --dip-s6:#0aac23; --dip-s7:#9887ef; --dip-s8:#eb6263;
+                    --dip-pos:#338ced; --dip-neg:#eb6263; --dip-mid:#383838; }
+                .dip-root table td, .dip-root table th { white-space: nowrap; }
+                .dip-root .num { text-align: right; font-variant-numeric: tabular-nums; }
+                .dip-seg { display:inline-flex; border:1px solid rgb(71 85 105); border-radius:0.5rem; overflow:hidden; }
+                .dip-seg button { padding:0.35rem 0.75rem; font-size:0.8125rem; color:rgb(148 163 184); }
+                .dip-seg button + button { border-left:1px solid rgb(71 85 105); }
+                .dip-seg button.on { background:rgb(37 99 235); color:#fff; }
+                .dip-sw { display:inline-block; width:18px; height:0; border-top:2px solid; vertical-align:middle; margin-right:6px; }
+                .dip-sw.dash { border-top-style:dashed; }
+                .dip-sw.dot { border-top-style:dotted; border-top-width:3px; }
+                .dip-legend label { display:inline-flex; align-items:center; gap:4px; margin:0 14px 6px 0; font-size:0.8125rem; cursor:pointer; }
+                .dip-legend input { accent-color: rgb(37 99 235); }
+                .dip-legend label.off { opacity:0.45; }
+                .dip-row-sel { background: rgba(59,130,246,0.14); }
+                .dip-heat td.cell { width:7%; text-align:center; font-size:0.75rem; padding:6px 2px; border:2px solid transparent; border-radius:6px; font-variant-numeric: tabular-nums; }
+                .dip-sort { cursor:pointer; user-select:none; }
+                .dip-sort:hover { color: rgb(226 232 240); }
+                html[data-theme="light"] .dip-root .dip-seg { border-color: rgb(203 213 225); }
+                html[data-theme="light"] .dip-root .dip-seg button { color: rgb(71 85 105); }
+                html[data-theme="light"] .dip-root .dip-seg button.on { color:#fff; }
+                html[data-theme="light"] .dip-root .dip-row-sel { background: rgba(37,99,235,0.10); }
+            </style>
+
+            <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mb-8">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                    <h2 class="text-xl font-bold">📉 Strategy explorer: buy-the-dip on Cosmic bullish calls</h2>
+                    <button onclick="dipLoadRuns()" class="text-slate-400 hover:text-white transition-colors text-sm">↻ Refresh</button>
+                </div>
+                <p class="text-slate-400 text-sm mb-2">
+                    Whenever the Cosmic engine calls a sector <strong class="text-slate-300">UP with a time window</strong>, buy that sector's index
+                    (standing in for its ETF) when it falls, and sell when the window ends. Every strategy below is replayed on every NSE trading day since 2008, with costs;
+                    any of them can be forward tested on the <em>Dip strategy · live</em> tab.
+                </p>
+                <p class="text-amber-400 text-sm mb-5">
+                    Like the Backtest tab, this replays the deterministic engine, not the AI-written report. The published reports are recorded in the ledger on the Backtest tab.
+                </p>
+                <div class="flex flex-wrap items-center gap-3 mb-2">
+                    <span class="text-sm text-slate-400">Strategy</span>
+                    <div class="dip-seg" id="dx-seg"><button data-v="lakh" class="on">₹1 lakh per dip (12 variants)</button><button data-v="core">Core (frozen)</button><button data-v="blended">Blended (sized by the drop)</button><button data-v="wide">Blended + shorter calls</button></div>
+                </div>
+                <p id="dx-intro" class="text-sm text-slate-300 mb-5"></p>
+                <div id="dx-lakh">
+                <h3 class="text-base font-semibold mb-2">Rules</h3>
+                <ol id="dx-lakh-rules" class="list-decimal pl-5 text-sm text-slate-300 space-y-2 mb-2" style="max-width:56rem"></ol>
+                <p class="text-xs text-slate-500 mb-5">Each &ldquo;why&rdquo; figure comes from re-running the 2008&ndash;2026 backtest with that one rule removed or changed. The rules were chosen on the same data, so the figures explain each rule rather than predict what it will add.</p>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end max-w-3xl">
+                    <div>
+                        <label for="dip-draws" class="block text-sm font-medium text-slate-300 mb-1">Random-timing control</label>
+                        <select id="dip-draws" class="w-full px-3 py-2 bg-slate-900/50 border border-slate-600 rounded-lg text-white text-sm">
+                            <option value="50">50 draws (quick, ~5 min)</option>
+                            <option value="200" selected>200 draws (standard)</option>
+                            <option value="500">500 draws (finest percentile)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="dip-label" class="block text-sm font-medium text-slate-300 mb-1">Label (optional)</label>
+                        <input id="dip-label" type="text" maxlength="80" placeholder="e.g. after rule change"
+                            class="w-full px-3 py-2 bg-slate-900/50 border border-slate-600 rounded-lg text-white placeholder-slate-500 text-sm">
+                    </div>
+                    <div>
+                        <button onclick="dipStart()" id="dip-run-btn"
+                            class="kg-brand-btn w-full bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 px-5 py-2 rounded-lg font-semibold text-sm">
+                            Run strategy
+                        </button>
+                    </div>
+                </div>
+                <p class="text-xs text-slate-500 mt-3">Refreshes index prices, replays any new trading days through the engine, then runs all 12 variants and every benchmark.</p>
+                <div id="dip-msg" class="text-sm mt-3"></div>
+                <div id="dip-active" class="hidden mt-5 p-4 rounded-lg border border-blue-500/40 bg-blue-500/10">
+                    <div class="flex justify-between text-sm mb-2"><span id="dip-active-msg">Starting…</span><span id="dip-active-pct">0%</span></div>
+                    <div class="w-full h-2 bg-slate-700 rounded-full overflow-hidden"><div id="dip-active-bar" class="h-2 bg-blue-500 rounded-full" style="width:0%"></div></div>
+                </div>
+                <h3 class="text-sm font-medium text-slate-300 mt-6 mb-2">Runs</h3>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="text-left text-slate-400 border-b border-slate-700">
+                                <th class="py-2 pr-3 font-medium">Run</th>
+                                <th class="py-2 pr-3 font-medium">Random draws</th>
+                                <th class="py-2 pr-3 font-medium">State</th>
+                                <th class="py-2 font-medium"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="dip-runs-body"><tr><td colspan="4" class="py-3 text-slate-500">Loading…</td></tr></tbody>
+                    </table>
+                </div>
+                </div>
+                <!-- Account strategies (Core, Blended): backtest view, data from agents/cosmic_backtest/dip_live.py -->
+                <div id="dx-acct" class="hidden">
+                    <div class="flex flex-wrap items-start justify-between gap-3 mb-2">
+                        <p id="st-desc" class="text-sm text-slate-300 max-w-4xl"></p>
+                        <div class="flex flex-wrap items-center gap-3">
+                            <span id="st-asof" class="text-xs text-slate-400"></span>
+                            <button onclick="stRefresh()" id="st-run-btn"
+                                class="kg-brand-btn bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 px-4 py-2 rounded-lg font-semibold text-sm">
+                                Update to latest close
+                            </button>
+                        </div>
+                    </div>
+                    <p class="text-xs text-slate-500 mb-4">A fixed ₹1 crore account: idle cash earns 6.5% in a liquid fund, buys fill at the next open, only the 17 indices with a liquid ETF are traded.
+                        Rules frozen on 5 Dec 2026. Updates itself at 6:30 PM IST every weekday, together with the live tab (about a minute).</p>
+                    <div id="st-msg" class="text-sm mb-3"></div>
+                    <div id="st-active" class="hidden mb-5 p-4 rounded-lg border border-blue-500/40 bg-blue-500/10">
+                        <div class="flex justify-between text-sm mb-2"><span class="st-active-msg">Starting…</span><span class="st-active-pct">0%</span></div>
+                        <div class="w-full h-2 bg-slate-700 rounded-full overflow-hidden"><div class="st-active-bar h-2 bg-blue-500 rounded-full" style="width:0%"></div></div>
+                    </div>
+                    <div id="st-empty" class="text-sm text-slate-500">Loading…</div>
+                    <div id="st-body" class="hidden">
+                        <div id="st-cards" class="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-6"></div>
+                        <div class="flex flex-wrap items-center justify-between gap-3 mb-1">
+                            <h3 class="text-base font-semibold">Growth of ₹100, with idle cash at 6.5%</h3>
+                            <label class="text-sm text-slate-400 flex items-center gap-1 cursor-pointer"><input type="checkbox" id="st-log" onchange="stRenderChart()"> Log scale</label>
+                        </div>
+                        <div id="st-legend" class="dip-legend mb-2"></div>
+                        <div style="position:relative;height:380px"><canvas id="st-chart" role="img" aria-label="Account value of both strategies against Nifty 50 and Nifty 500"></canvas></div>
+                        <div class="text-xs text-slate-400 mt-4 mb-1" id="st-expo-title">Share of the account invested</div>
+                        <div style="position:relative;height:110px"><canvas id="st-expo" role="img" aria-label="Share of the account invested over time"></canvas></div>
+                        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6 mt-6">
+                            <div>
+                                <h3 class="text-base font-semibold mb-2">Calendar years</h3>
+                                <div id="st-years" class="overflow-x-auto"></div>
+                            </div>
+                            <div>
+                                <h3 class="text-base font-semibold mb-2">Rules</h3>
+                                <ol id="st-rules" class="list-decimal pl-5 text-sm text-slate-300 space-y-2 mb-2"></ol>
+                                <p class="text-xs text-slate-500 mb-5">Each &ldquo;why&rdquo; figure comes from re-running the 2008&ndash;2026 backtest with that one rule removed or changed. The rules were chosen on the same data, so the figures explain each rule rather than predict what it will add.</p>
+                                <h3 class="text-base font-semibold mb-2">Is the edge real?</h3>
+                                <div id="st-robust" class="text-sm text-slate-300"></div>
+                            </div>
+                        </div>
+                        <h3 class="text-base font-semibold mt-6 mb-2">Trades</h3>
+                        <div id="st-trades" class="overflow-x-auto"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="dip-results" class="hidden">
+                <!-- Variant picker + headline -->
+                <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mb-8">
+                    <div class="flex flex-wrap items-start justify-between gap-4 mb-4">
+                        <div>
+                            <h2 class="text-xl font-bold" id="dip-res-title">Results</h2>
+                            <p class="text-slate-400 text-xs mt-1" id="dip-res-sub"></p>
+                        </div>
+                        <a id="dip-xlsx" href="#" class="text-sm text-slate-400 hover:text-white">⬇ Workbook (.xlsx)</a>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-x-6 gap-y-3 mb-5">
+                        <div class="flex items-center gap-2"><span class="text-sm text-slate-400">Calls</span>
+                            <div class="dip-seg" id="dip-seg-conf"><button data-v="all">HIGH + MEDIUM</button><button data-v="high">HIGH only</button></div></div>
+                        <div class="flex items-center gap-2"><span class="text-sm text-slate-400">Overlapping calls</span>
+                            <div class="dip-seg" id="dip-seg-cap"><button data-v="separate">Separate buckets</button><button data-v="cap1L">Max ₹1L per sector per day</button></div></div>
+                        <div class="flex items-center gap-2"><span class="text-sm text-slate-400">Buy at</span>
+                            <div class="dip-seg" id="dip-seg-fill"><button data-v="close">Same-day close</button><button data-v="nextopen">Next-day open</button><button data-v="next">Next-day close</button></div></div>
+                    </div>
+                    <div id="dip-answer" class="p-4 rounded-xl border border-slate-700 bg-slate-900/50 text-sm leading-relaxed mb-5"></div>
+                    <div id="dip-cards" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+                </div>
+
+                <!-- Equity curves -->
+                <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mb-8">
+                    <div class="flex flex-wrap items-center justify-between gap-3 mb-1">
+                        <h2 class="text-xl font-bold" id="dip-chart-title">Equity curves</h2>
+                        <div class="flex flex-wrap items-center gap-3">
+                            <div class="dip-seg" id="dip-seg-mode"><button data-v="twr">Growth of ₹100</button><button data-v="pnl">Cumulative profit</button><button data-v="cap">Capital deployed</button></div>
+                            <label class="text-sm text-slate-400 flex items-center gap-1 cursor-pointer"><input type="checkbox" id="dip-log" onchange="dipRenderChart()"> Log scale</label>
+                        </div>
+                    </div>
+                    <p class="text-slate-400 text-xs mb-3" id="dip-chart-note"></p>
+                    <div id="dip-legend" class="dip-legend mb-2"></div>
+                    <div style="position:relative;height:420px"><canvas id="dip-chart" aria-label="Equity curves of the strategy variants and benchmarks" role="img"></canvas></div>
+                    <details class="mt-3 text-sm"><summary class="text-slate-400 cursor-pointer">Show as table (year-end values)</summary><div id="dip-chart-table" class="overflow-x-auto mt-2"></div></details>
+                </div>
+
+                <!-- All variants -->
+                <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mb-8">
+                    <h2 class="text-xl font-bold mb-1">All 12 variants</h2>
+                    <p class="text-slate-400 text-xs mb-3">Click a row to select that variant everywhere on this page. Closed trades only, except where marked; Sharpe and drawdown use daily mark-to-market.</p>
+                    <div class="overflow-x-auto" id="dip-variants"></div>
+                </div>
+
+                <!-- Benchmarks -->
+                <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mb-8">
+                    <h2 class="text-xl font-bold mb-1">Benchmarks</h2>
+                    <p class="text-slate-400 text-xs mb-3" id="dip-bench-sub"></p>
+                    <div class="overflow-x-auto" id="dip-bench"></div>
+                </div>
+
+                <!-- Year / month -->
+                <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mb-8">
+                    <h2 class="text-xl font-bold mb-1">Year by year</h2>
+                    <p class="text-slate-400 text-xs mb-3">Grouped by the month the ETF was bought: capital put in that period, and the profit those buys made when sold.</p>
+                    <div class="overflow-x-auto mb-8" id="dip-yearly"></div>
+                    <div class="flex flex-wrap items-center justify-between gap-3 mb-2">
+                        <h3 class="text-lg font-semibold">Month by month</h3>
+                        <div class="dip-seg" id="dip-seg-month"><button data-v="return">Return</button><button data-v="pnl">Profit</button><button data-v="capital_deployed">Capital deployed</button></div>
+                    </div>
+                    <div class="overflow-x-auto" id="dip-monthly"></div>
+                </div>
+
+                <!-- Sectors -->
+                <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mb-8">
+                    <h2 class="text-xl font-bold mb-1">By sector</h2>
+                    <p class="text-slate-400 text-xs mb-3">Click a column to sort. <em>Every-dip</em> buys the same index on every 1% dip and holds each buy for the same number of days; <em>edge</em> is the strategy's average return minus that. <em>Random %ile</em> ranks the sector against the same calls placed at random dates.</p>
+                    <div class="overflow-x-auto" id="dip-sectors"></div>
+                    <p class="text-slate-500 text-xs mt-3" id="dip-skipped"></p>
+                </div>
+
+                <!-- Window length / holding period -->
+                <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mb-8">
+                    <div class="flex flex-wrap items-center justify-between gap-3 mb-1">
+                        <h2 class="text-xl font-bold">By call window length</h2>
+                        <div class="dip-seg" id="dip-seg-group"><button data-v="window">Call window (known in advance)</button><button data-v="hold">Holding period (after the fact)</button></div>
+                    </div>
+                    <p class="text-slate-400 text-xs mb-3" id="dip-groups-sub"></p>
+                    <div class="overflow-x-auto" id="dip-groups"></div>
+                    <p class="text-slate-500 text-xs mt-3">Every-dip and random timing are matched to each group: the same sectors and holding periods, and the same calls moved to random dates.
+                        Longer holds earn more from market drift alone, so compare a group with its own benchmark, not with other groups. Ranks for groups with few trades (shown in grey) are unreliable.</p>
+                </div>
+
+                <!-- Costs -->
+                <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mb-8">
+                    <h2 class="text-xl font-bold mb-1">Cost sensitivity</h2>
+                    <p class="text-slate-400 text-xs mb-3">Same-day close fills. Statutory charges (stamp 0.015% on buys, STT 0.001% on sells, exchange, SEBI, GST, DP ₹15.34 per sell) are always on; only the bid-ask half-spread changes. The results above use 0.05%.</p>
+                    <div class="overflow-x-auto" id="dip-costs"></div>
+                </div>
+
+                <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700">
+                    <h2 class="text-xl font-bold mb-3">How this is measured</h2>
+                    <ul class="text-sm text-slate-300 space-y-2 list-disc pl-5">
+                        <li><strong>No look-ahead.</strong> Each day's calls come from the engine run at 08:00 IST with only that timestamp. A buy needs that day's close to be 1% or more below the previous session's close, so the earliest fill is that close.
+                            Windows end where the ephemeris says the trigger ends (the planet's sign or nakshatra exit, the stated months), never on prices.</li>
+                        <li><strong>One call, one bucket.</strong> A call that repeats day after day is one bucket from its first day. A new bucket opens only when the same call isn't already open.
+                            With <em>separate buckets</em> two different calls on one sector can both buy on the same dip; <em>max ₹1L per sector per day</em> buys once.</li>
+                        <li><strong>Real index history only.</strong> No buys before an index's launch date (no back-calculated history). Calls on sectors with no index in the list are skipped and counted below the sector table.</li>
+                        <li><strong>Fills.</strong> <em>Same-day close</em> assumes you can buy at the close of the dip day (needs a near-close order). <em>Next-day open</em> is what you can actually place after seeing the close.</li>
+                        <li><strong>Random timing.</strong> Each draw shifts all of an index's calls by one random offset (keeping their lengths, spacing and overlaps), then reruns the strategy. The percentile is where the real calls rank among the draws.</li>
+                        <li><strong>Every-dip benchmark.</strong> Buys the same sectors on every 1% dip, ignoring the calls, and holds each buy as long as the strategy held its average buy. If timing adds nothing, the two match.</li>
+                        <li><strong>Returns.</strong> Average return is per ₹1 lakh trade. XIRR is money-weighted on actual cash flows. <em>Growth of ₹100</em> is time-weighted: each day's mark-to-market profit over the capital invested the day before, so idle cash doesn't count.
+                            Sharpe uses those daily returns, annualised, with 0% and 6.5% risk-free.</li>
+                        <li><strong>Open positions</strong> (windows still running) are left out of the closed-trade figures and shown separately; the curves include them at today's price.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- Dip strategy, live: the forward test of one chosen strategy (agents/cosmic_backtest/dip_live.py) -->
+        <div id="tab-content-diplive" class="hidden dip-root">
+            <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mb-8">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-2">
+                    <h2 class="text-xl font-bold">🎯 Dip strategy: live forward test</h2>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <span id="lv-asof" class="text-xs text-slate-400"></span>
+                        <button onclick="stRefresh()" id="lv-run-btn"
+                            class="kg-brand-btn bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 px-4 py-2 rounded-lg font-semibold text-sm">
+                            Update to latest close
+                        </button>
+                    </div>
+                </div>
+                <p class="text-slate-400 text-sm mb-4">
+                    Every strategy from the backtest tab, run to the latest close with what its rules say to buy or sell at the next session.
+                    Pick the one you are forward testing; all of them are tracked and logged each evening, so you can switch and still compare.
+                    Updates itself at 6:30 PM IST every weekday. Trades after 5 Dec 2026, when the rules were frozen, are out of sample.
+                </p>
+                <div id="lv-msg" class="text-sm mb-3"></div>
+                <div id="lv-active" class="hidden mb-5 p-4 rounded-lg border border-blue-500/40 bg-blue-500/10">
+                    <div class="flex justify-between text-sm mb-2"><span class="st-active-msg">Starting…</span><span class="st-active-pct">0%</span></div>
+                    <div class="w-full h-2 bg-slate-700 rounded-full overflow-hidden"><div class="st-active-bar h-2 bg-blue-500 rounded-full" style="width:0%"></div></div>
+                </div>
+                <div id="lv-empty" class="text-sm text-slate-500">Loading…</div>
+                <div id="lv-body" class="hidden">
+                    <div class="flex flex-wrap items-end gap-4 mb-3">
+                        <div class="min-w-0">
+                            <label for="lv-sel" class="block text-sm font-medium text-slate-300 mb-1">Strategy</label>
+                            <select id="lv-sel" onchange="lvSelect(this.value)"
+                                class="max-w-full px-3 py-2 bg-slate-900/50 border border-slate-600 rounded-lg text-white text-sm"></select>
+                        </div>
+                        <div id="lv-active-box" class="pb-1"></div>
+                        <div>
+                            <label for="lv-size" id="lv-size-label" class="block text-sm font-medium text-slate-300 mb-1">Your account size ₹</label>
+                            <input id="lv-size" type="number" min="10000" step="10000" oninput="lvSizeChanged()"
+                                class="w-40 px-3 py-2 bg-slate-900/50 border border-slate-600 rounded-lg text-white text-sm num">
+                        </div>
+                    </div>
+                    <p id="lv-desc" class="text-sm text-slate-300 mb-5"></p>
+
+                    <h3 class="text-base font-semibold mb-2">Next session</h3>
+                    <div id="lv-signal" class="mb-6"></div>
+
+                    <h3 class="text-base font-semibold mb-2">Performance</h3>
+                    <div id="lv-cards" class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6"></div>
+
+                    <h3 class="text-base font-semibold mb-2">Open positions</h3>
+                    <div id="lv-positions" class="overflow-x-auto mb-6"></div>
+
+                    <h3 class="text-base font-semibold mb-2">Trades</h3>
+                    <div id="lv-trades" class="overflow-x-auto mb-6"></div>
+
+                    <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                        <div>
+                            <h3 class="text-base font-semibold mb-2">Signal log</h3>
+                            <div id="lv-log" class="overflow-x-auto"></div>
+                        </div>
+                        <div>
+                            <h3 class="text-base font-semibold mb-2">Rules</h3>
+                            <ol id="lv-rules" class="list-decimal pl-5 text-sm text-slate-300 space-y-2 mb-2"></ol>
+                            <p class="text-xs text-slate-500 mb-5">Each &ldquo;why&rdquo; figure comes from re-running the 2008&ndash;2026 backtest with that one rule removed or changed. The rules were chosen on the same data, so the figures explain each rule rather than predict what it will add.</p>
+                            <h3 class="text-base font-semibold mb-2">Forward-test choices</h3>
+                            <div id="lv-history" class="text-sm text-slate-300"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
     </main>
 
     <script>
         // Tab Management
         function switchTab(tab) {
-            const tabs = ['users', 'cache', 'insights', 'blog', 'backtest'];
+            const tabs = ['users', 'cache', 'insights', 'blog', 'backtest', 'dip', 'diplive'];
             tabs.forEach(t => {
                 const content = document.getElementById(`tab-content-${t}`);
                 const btn = document.getElementById(`btn-tab-${t}`);
@@ -979,6 +1348,13 @@
                 loadBlogs();
             } else if (tab === 'backtest') {
                 btLoadRuns();
+                lgLoad();
+            } else if (tab === 'dip') {
+                dxSelect(dxSel);
+                stLoad();
+                dipLoadRuns();
+            } else if (tab === 'diplive') {
+                stLoad();
             } else {
                 loadUsers();
                 loadContactRequests();
@@ -2490,6 +2866,1124 @@
                 }
             } catch (error) {
                 alert('Regeneration failed: ' + error.message);
+            }
+        }
+    </script>
+
+    <script>
+        // =====================================================================
+        // Dip-buy strategy on Cosmic engine calls (tab "dip")
+        // =====================================================================
+        const DIP_API = '/api/admin/cosmic-dip/runs';
+        let dipRuns = [], dipData = null, dipPollTimer = null, dipChart = null;
+        const dipSel = { conf: 'high', cap: 'cap1L', fill: 'nextopen', mode: 'twr', month: 'return', group: 'window', sortKey: 'pnl', sortDir: -1 };
+        const DIP_CORE_ORDER = ['all_separate', 'high_separate', 'all_cap1L', 'high_cap1L'];
+        const DIP_CORE_SHORT = {
+            all_separate: 'HIGH+MED · separate', high_separate: 'HIGH · separate',
+            all_cap1L: 'HIGH+MED · ₹1L cap', high_cap1L: 'HIGH · ₹1L cap'
+        };
+        const DIP_NAMES = {
+            CNXAUTO: 'Auto', CNXCOMMODITIES: 'Commodities', CNXENERGY: 'Energy', CNXFINANCE: 'Financial Services', CNXFMCG: 'FMCG',
+            CNXINFRA: 'Infrastructure', CNXIT: 'IT', CNXMEDIA: 'Media', CNXMETAL: 'Metal', CNXPHARMA: 'Pharma', CNXCONSUMPTION: 'Consumption',
+            CNXPSE: 'PSE', CNXPSUBANK: 'PSU Bank', CNXREALTY: 'Realty', CNXSERVICE: 'Services', NIFTYFINSRV25_50: 'Fin Services 25/50',
+            NIFTYPVTBANK: 'Private Bank', NIFTY_CONSR_DURBL: 'Consumer Durables', NIFTY_HEALTHCARE: 'Healthcare', NIFTY_OIL_AND_GAS: 'Oil & Gas',
+            NIFTY_NONCYC_CONS: 'Non-Cyclical Consumer', NIFTY_RURAL: 'Rural', NIFTY_HOUSING: 'Housing', NIFTY_COREHOUSING: 'Core Housing',
+            NIFTY_IND_DEFENCE: 'India Defence', NIFTY_EV: 'EV & New Age Auto', NIFTY_IND_TOURISM: 'India Tourism', NIFTY_MS_IT_TELCM: 'MidSmall IT & Telecom',
+            NIFTY_FINSEREXBNK: 'Fin Services ex-Bank', NIFTY_MS_FIN_SERV: 'MidSmall Fin Services', NIFTY: 'Nifty 50', BANKNIFTY: 'Bank Nifty',
+            CNX500: 'Nifty 500', CNXMIDCAP: 'Midcap', CNXSMALLCAP: 'Smallcap', NIFTYJR: 'Nifty Next 50', NIFTY_MICROCAP250: 'Microcap 250'
+        };
+
+        // ---- formatting -------------------------------------------------------
+        function dipPct(x, d = 1) { if (x == null || !isFinite(x)) return '—'; const t = (100 * x).toFixed(d); return (/^-0\.?0*$/.test(t) ? t.slice(1) : t) + '%'; }
+        function dipSigned(x, d = 1) { if (x == null || !isFinite(x)) return '—'; const t = (100 * x).toFixed(d); return (/^-0\.?0*$/.test(t) ? t.slice(1) : (x > 0 ? '+' : '') + t) + ' pts'; }
+        function dipNum(x, d = 2) { return x == null || !isFinite(x) ? '—' : Number(x).toFixed(d); }
+        function dipInt(x) { return x == null || !isFinite(x) ? '—' : Math.round(x).toLocaleString('en-IN'); }
+        function dipRs(x) {
+            if (x == null || !isFinite(x)) return '—';
+            const a = Math.abs(x), s = x < 0 ? '−' : '';
+            if (a >= 1e7) return s + '₹' + (a / 1e7).toFixed(a >= 1e9 ? 0 : 2) + ' cr';
+            if (a >= 1e5) return s + '₹' + (a / 1e5).toFixed(2) + ' L';
+            return s + '₹' + Math.round(a).toLocaleString('en-IN');
+        }
+        function dipName(t) { return DIP_NAMES[t] || t; }
+        function dipVar(id) { return dipData && dipData.variants.find(v => v.id === id); }
+        function dipCurId() { return (dipSel.conf === 'high' ? 'high_' : 'all_') + dipSel.cap + '__' + dipSel.fill; }
+        function dipCss(name) { return getComputedStyle(document.getElementById('tab-content-dip')).getPropertyValue(name).trim(); }
+        function dipWhen(ts) { return ts ? new Date(ts * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''; }
+
+        // =====================================================================
+        // Dip strategies from dip_live.py: account backtest view (backtest tab) and the live forward test (live tab)
+        // =====================================================================
+        const ST_API = '/api/admin/cosmic-dip/strategy';
+        let stData = null, stLog = [], stActive = null, stSel = 'core', dxSel = 'lakh', lvSel = null;
+        let stChart = null, stExpo = null, stPollTimer = null, stShowAll = false, lvShowAll = false;
+        const lvSizes = { account: 1000000, lakh: 100000 };
+        const ST_SERIES = [
+            { key: 'core', label: 'Core (frozen)', slot: 1, style: 'solid' },
+            { key: 'blended', label: 'Blended (sized by the drop)', slot: 2, style: 'solid' },
+            { key: 'wide', label: 'Blended + shorter calls', slot: 5, style: 'solid' },
+            { key: 'nifty50', label: 'Nifty 50 buy & hold', slot: 3, style: 'dash' },
+            { key: 'nifty500', label: 'Nifty 500 buy & hold', slot: 4, style: 'dot' },
+        ];
+        const stHidden = new Set();
+        const ST_DESC = {
+            core: 'Buys only big dips (3% or more) inside long bullish Cosmic windows, and only when the whole market is weak and the sector is lagging. Few trades, mostly in cash, smallest drawdowns.',
+            blended: 'Buys every 1.5%+ dip inside long bullish Cosmic windows, sized in proportion to the fall. Dips that pass the core’s filters buy full size; the rest buy a quarter. About 6x the trades and nearly double the money at work, for a slightly lower Sharpe and deeper drawdowns.',
+            wide: 'Blended, plus calls with 32–200 day windows (mostly the engine’s 6-month calls) at half size, on all 17 ETF indices. Trades 11 indices instead of 6 and about 10% more often, for a slightly lower Sharpe and a deeper worst fall than Blended.',
+            lakh: 'Buys ₹1 lakh of the index on every 1%+ fall inside any bullish Cosmic window and sells at the window’s end. No market filter and no stop, so it trades all the time and needs a lot of capital: the backtest peaked at several crore in open lots.'
+        };
+
+        function stStrat(id) { return stData && stData.strategies.find(s => s.id === (id || stSel)); }
+        function stLabel(s) { return (s.label || '').replace(/Rs /g, '₹'); }
+        function stDate(d) { return d ? new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'; }
+        function stOrd(n) { const v = n % 100; return n + (v >= 11 && v <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')); }
+        function stLvl(x) { return x == null || !isFinite(x) ? '—' : Number(x).toLocaleString('en-IN', { maximumFractionDigits: 1, minimumFractionDigits: 1 }); }
+        function stTone(x) { return x == null ? '' : x > 0 ? 'text-emerald-400' : x < 0 ? 'text-red-400' : ''; }
+        function stMsg(t, bad) {
+            ['st-msg', 'lv-msg'].forEach(id => { const m = document.getElementById(id); m.className = 'text-sm mb-3 ' + (bad ? 'text-red-400' : 'text-slate-400'); m.textContent = t || ''; });
+        }
+        function stEtf(etf) { return etf ? `<span class="text-slate-500">${escapeHtml(etf)}</span>` : '<span class="text-amber-400 text-xs">no liquid ETF</span>'; }
+        function stTable(head, rows, alignRight) {
+            return `<table class="w-full text-sm"><thead><tr class="text-left text-slate-400 border-b border-slate-700">${head.map((h, i) =>
+                `<th class="py-2 pr-3 font-medium ${alignRight && alignRight[i] ? 'num' : ''}">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r =>
+                `<tr class="border-b border-slate-800">${r.map((c, i) => `<td class="py-2 pr-3 ${alignRight && alignRight[i] ? 'num' : ''}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+        }
+
+        // ---- data + refresh (shared by both tabs) ----
+        async function stLoad() {
+            try {
+                const r = await fetch(ST_API, { credentials: 'same-origin' });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || r.statusText);
+                stData = d.results; stLog = d.signal_log || []; stActive = d.active || { active: 'core', history: [] };
+                if (!lvSel || !stStrat(lvSel)) lvSel = stActive.active;
+                const st = d.status || {};
+                if (['queued', 'running'].includes(st.state)) stPoll();
+                else if (st.state === 'error') stMsg('The last update failed: ' + (st.error || 'unknown error'), true);
+            } catch (e) {
+                ['st-empty', 'lv-empty'].forEach(id => document.getElementById(id).innerHTML = `<span class="text-red-400">Couldn't load the strategies: ${escapeHtml(e.message)}</span>`);
+                return;
+            }
+            dxRenderLakhRules(); stRender(); lvRender();
+        }
+
+        async function stRefresh() {
+            stMsg('');
+            try {
+                const r = await fetch(ST_API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ draws: 200 }) });
+                const d = await r.json().catch(() => ({}));
+                if (!r.ok && r.status !== 409) { stMsg(d.error || 'Could not start the update', true); return; }
+            } catch (e) { stMsg('Could not start the update: ' + e.message, true); return; }
+            stPoll();
+        }
+
+        function stPoll() {
+            clearTimeout(stPollTimer);
+            const boxes = ['st-active', 'lv-active'].map(id => document.getElementById(id));
+            boxes.forEach(b => b.classList.remove('hidden'));
+            ['st-run-btn', 'lv-run-btn'].forEach(id => document.getElementById(id).disabled = true);
+            const tick = async () => {
+                let st = {};
+                try { const r = await fetch(ST_API + '?status_only=1', { credentials: 'same-origin' }); st = (await r.json()).status || {}; }
+                catch (e) { stPollTimer = setTimeout(tick, 4000); return; }
+                document.querySelectorAll('.st-active-msg').forEach(e => e.textContent = st.message || st.state || '');
+                document.querySelectorAll('.st-active-pct').forEach(e => e.textContent = (st.progress || 0) + '%');
+                document.querySelectorAll('.st-active-bar').forEach(e => e.style.width = (st.progress || 0) + '%');
+                if (['queued', 'running'].includes(st.state)) { stPollTimer = setTimeout(tick, 3000); return; }
+                boxes.forEach(b => b.classList.add('hidden'));
+                ['st-run-btn', 'lv-run-btn'].forEach(id => document.getElementById(id).disabled = false);
+                if (st.state === 'error') stMsg('Update failed: ' + (st.error || 'unknown error'), true);
+                else if (st.state === 'stalled') stMsg('The update stopped reporting progress. Try again.', true);
+                else await stLoad();
+            };
+            tick();
+        }
+
+        function stAsof() {
+            return stData ? `Prices through ${stDate(stData.prices_last_day)} · updated ${dipWhen(stData.generated_at)}${stData.trigger === 'schedule' ? ' (scheduled)' : ''}` : '';
+        }
+
+        // ---- backtest tab: one explorer, three strategy families ----
+        function dxSelect(v) {
+            dxSel = v;
+            document.querySelectorAll('#dx-seg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+            const acct = v !== 'lakh';
+            document.getElementById('dx-lakh').classList.toggle('hidden', acct);
+            document.getElementById('dx-acct').classList.toggle('hidden', !acct);
+            document.getElementById('dip-results').style.display = acct ? 'none' : '';
+            document.getElementById('dx-intro').textContent = ST_DESC[v];
+            dxRenderLakhRules();
+            if (acct) { stSel = v; stShowAll = false; stRender(); }
+        }
+
+        function stRender() {
+            if (dxSel === 'lakh') return;
+            const body = document.getElementById('st-body'), empty = document.getElementById('st-empty');
+            if (!stData) {
+                body.classList.add('hidden'); empty.classList.remove('hidden');
+                empty.innerHTML = 'No results yet. Press <strong>Update to latest close</strong> to build them (about a minute).';
+                return;
+            }
+            empty.classList.add('hidden'); body.classList.remove('hidden');
+            document.getElementById('st-asof').textContent = stAsof();
+            document.getElementById('st-desc').textContent = '';
+            stRenderCards(); stRenderChart(); stRenderYears(); stRenderRules(); stRenderTrades();
+        }
+
+        function stRenderCards() {
+            const s = stStrat(), m = s.metrics, b = s.benchmarks.nifty50, st = s.stats, pl = s.placebo;
+            const plv = pl ? (pl.percentile >= 99.95 ? 'Above all' : stOrd(Math.floor(pl.percentile)) + ' pct') : '—';
+            const cards = [
+                ['CAGR', dipPct(m.cagr), `Nifty 50: ${dipPct(b.cagr)}`],
+                ['Sharpe, over 6.5% cash', dipNum(m.sharpe), `Nifty 50: ${dipNum(b.sharpe)}`],
+                ['Max drawdown', dipPct(m.max_dd), `Nifty 50: ${dipPct(b.max_dd)}`],
+                ['Volatility', dipPct(m.vol), `Nifty 50: ${dipPct(b.vol)}`],
+                ['₹1 crore since 2008', dipRs(m.final * stData.capital), `Nifty 50: ${dipRs(b.final * stData.capital)}`],
+                ['Invested on average', dipPct(m.exposure, 0), 'the rest earns 6.5%'],
+                ['Buys', dipInt(st.buys), `${dipInt(st.episodes)} episodes · ${dipInt(st.months_active)} active months`],
+                ['Closed trades won', dipPct(st.win_rate, 0), `avg ${dipPct(st.avg_ret)} · median hold ${dipInt(st.median_hold)} d`],
+                ['Random timing', plv, pl ? `of ${pl.draws} draws · median Sharpe ${dipNum(pl.median)}` : 'not run'],
+                ['Sortino', dipNum(m.sortino), `turnover ${dipNum(m.turnover_pa, 1)}x a year`],
+            ];
+            document.getElementById('st-cards').innerHTML = stCards(cards);
+        }
+        function stCards(cards) {
+            return cards.map(([t, v, sub]) => `<div class="p-4 rounded-xl border border-slate-700 bg-slate-900/50"><div class="text-xs text-slate-400">${t}</div>
+                <div class="text-2xl font-semibold mt-1">${v}</div><div class="text-xs text-slate-500 mt-1">${sub}</div></div>`).join('');
+        }
+
+        function stPlugins(th) {
+            return [{
+                id: 'stZoomFix',   // same fix as dipZoomFix: body zoom on high-DPI laptops shifts Chart.js's pointer
+                beforeEvent(chart, args) {
+                    const e = args.event, n = e.native;
+                    const p = n && ((n.touches && n.touches[0]) || (n.changedTouches && n.changedTouches[0]) || n);
+                    if (!p || p.clientX == null) return;
+                    const r = chart.canvas.getBoundingClientRect();
+                    if (!r.width || !r.height) return;
+                    e.x = (p.clientX - r.left) / r.width * chart.width;
+                    e.y = (p.clientY - r.top) / r.height * chart.height;
+                    const a = chart.chartArea;
+                    args.inChartArea = e.x >= a.left && e.x <= a.right && e.y >= a.top && e.y <= a.bottom;
+                }
+            }, {
+                id: 'stCrosshair',
+                afterDatasetsDraw(chart) {
+                    const a = chart.tooltip && chart.tooltip.getActiveElements();
+                    if (!a || !a.length) return;
+                    const x = a[0].element.x, { top, bottom } = chart.chartArea, ctx = chart.ctx;
+                    ctx.save(); ctx.strokeStyle = th.text; ctx.globalAlpha = 0.5; ctx.lineWidth = 1;
+                    ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke(); ctx.restore();
+                }
+            }];
+        }
+
+        function stRenderChart() {
+            if (!stData || dxSel === 'lakh') return;
+            const core = stStrat('core'), blended = stStrat('blended'), wide = stStrat('wide'), dates = core.curves.dates;
+            const data = { core: core.curves.strategy, blended: blended ? blended.curves.strategy : null, wide: wide ? wide.curves.strategy : null,
+                nifty50: core.curves.nifty50, nifty500: core.curves.nifty500 };
+            const series = ST_SERIES.filter(x => data[x.key]);
+            document.getElementById('st-legend').innerHTML = series.map(x => {
+                const on = !stHidden.has(x.key), strong = x.key === stSel;
+                return `<label class="${on ? '' : 'off'}"><input type="checkbox" ${on ? 'checked' : ''} onchange="stToggle('${x.key}', this.checked)">
+                    <span class="dip-sw ${x.style === 'dash' ? 'dash' : x.style === 'dot' ? 'dot' : ''}" style="border-top-color:var(--dip-s${x.slot})"></span>
+                    <span class="${strong ? 'font-semibold text-slate-200' : 'text-slate-300'}">${escapeHtml(x.label)}${strong ? ' (selected)' : ''}</span></label>`;
+            }).join('');
+            if (typeof Chart === 'undefined') { setTimeout(stRenderChart, 300); return; }
+            const th = window.KaggerTheme ? KaggerTheme.colors() : { text: '#a0a0b8', grid: '#2a2a3a', strong: '#f0f0f5' };
+            const fmtY = v => '₹' + (v >= 1000 ? Math.round(v).toLocaleString('en-IN') : v.toFixed(0));
+            const xTicks = { color: th.text, maxRotation: 0, autoSkip: false,
+                callback: function (val, i) { const d = dates[i], prev = dates[i - 1]; return (!prev || d.slice(0, 4) !== prev.slice(0, 4)) && +d.slice(0, 4) % 2 === 0 ? d.slice(0, 4) : null; } };
+            const datasets = series.filter(x => !stHidden.has(x.key)).map(x => ({
+                label: x.label, data: data[x.key], borderColor: dipCss('--dip-s' + x.slot), backgroundColor: dipCss('--dip-s' + x.slot),
+                borderWidth: x.key === stSel ? 2.5 : (x.style === 'solid' ? 1.5 : 2), borderDash: x.style === 'dash' ? [6, 4] : x.style === 'dot' ? [2, 3] : [],
+                pointRadius: 0, pointHoverRadius: 4, pointHoverBorderWidth: 2, pointHoverBorderColor: th.surface || '#16161f', tension: 0, spanGaps: true,
+            }));
+            const tipTitle = items => 'Week of ' + new Date(items[0].label).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+            if (stChart) stChart.destroy();
+            stChart = new Chart(document.getElementById('st-chart'), {
+                type: 'line', data: { labels: dates, datasets },
+                options: {
+                    responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+                    plugins: { legend: { display: false }, tooltip: { itemSort: (a, b) => b.parsed.y - a.parsed.y,
+                        callbacks: { title: tipTitle, label: it => ` ${it.dataset.label}: ${fmtY(it.parsed.y)}` } } },
+                    scales: { x: { grid: { display: false }, ticks: xTicks },
+                        y: { type: document.getElementById('st-log').checked ? 'logarithmic' : 'linear', grid: { color: th.grid }, border: { display: false },
+                             ticks: { color: th.text, callback: v => fmtY(v), maxTicksLimit: 8 } } }
+                },
+                plugins: stPlugins(th)
+            });
+            const sel = ST_SERIES.find(x => x.key === stSel), ex = stStrat().curves.exposure.map(v => v * 100);
+            document.getElementById('st-expo-title').textContent = `Share of the account invested: ${sel.label}`;
+            if (stExpo) stExpo.destroy();
+            const col = dipCss('--dip-s' + sel.slot);
+            stExpo = new Chart(document.getElementById('st-expo'), {
+                type: 'line', data: { labels: dates, datasets: [{ label: 'Invested', data: ex, borderColor: col, backgroundColor: col + '33', fill: 'origin', borderWidth: 1.5,
+                    pointRadius: 0, pointHoverRadius: 3, tension: 0 }] },
+                options: {
+                    responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+                    plugins: { legend: { display: false }, tooltip: { callbacks: { title: tipTitle, label: it => ` Invested: ${it.parsed.y.toFixed(0)}%` } } },
+                    scales: { x: { grid: { display: false }, ticks: xTicks },
+                        y: { min: 0, max: 100, grid: { color: th.grid }, border: { display: false }, ticks: { color: th.text, stepSize: 50, callback: v => v + '%' } } }
+                },
+                plugins: stPlugins(th)
+            });
+        }
+        function stToggle(key, on) { if (on) stHidden.delete(key); else stHidden.add(key); stRenderChart(); }
+        window.addEventListener('kagger:themechange', () => { if (stData) setTimeout(stRenderChart, 50); });
+
+        function stRenderYears() {
+            const c = stStrat('core'), b = stStrat('blended'), w = stStrat('wide');
+            const by = {}, wy = {}; (b ? b.years : []).forEach(y => by[y.year] = y.strategy); (w ? w.years : []).forEach(y => wy[y.year] = y.strategy);
+            const sel = k => k === stSel ? 'font-semibold text-slate-100' : '';
+            const cell = (x, k) => `<span class="${sel(k)} ${stTone(x)}">${dipPct(x)}</span>`;
+            const thisYear = +stData.prices_last_day.slice(0, 4);
+            document.getElementById('st-years').innerHTML = stTable(
+                ['Year', '<span class="' + sel('core') + '">Core</span>', '<span class="' + sel('blended') + '">Blended</span>'].concat(w ? ['<span class="' + sel('wide') + '">+ shorter</span>'] : []).concat(['Nifty 50', 'Nifty 500']),
+                c.years.slice().reverse().map(y => [String(y.year) + (y.year === thisYear ? ' <span class="text-slate-500">to date</span>' : ''),
+                    cell(y.strategy, 'core'), cell(by[y.year], 'blended')].concat(w ? [cell(wy[y.year], 'wide')] : []).concat([cell(y.nifty50), cell(y.nifty500)])),
+                w ? [0, 1, 1, 1, 1, 1] : [0, 1, 1, 1, 1]);
+        }
+
+        // A rule is {rule, why} (older results: a plain string).
+        function stRulesHtml(rules) {
+            const t = x => escapeHtml(String(x || '').replace(/Rs /g, '₹'));
+            return (rules || []).map(r => typeof r === 'string' ? `<li>${t(r)}</li>`
+                : `<li>${t(r.rule)}${r.why ? `<div class="text-xs text-slate-400 mt-0.5"><span class="text-slate-500 font-semibold">Why:</span> ${t(r.why)}</div>` : ''}</li>`).join('');
+        }
+
+        function dxRenderLakhRules() {
+            document.getElementById('dx-lakh-rules').innerHTML = !stData ? '<li class="text-slate-500">Loading…</li>'
+                : stData.lakh_rules ? stRulesHtml(stData.lakh_rules)
+                : '<li class="text-slate-500">Shown after the next update (Update to latest close on Core or Blended).</li>';
+        }
+
+        function stRenderRules() {
+            const s = stStrat(), pl = s.placebo;
+            document.getElementById('st-rules').innerHTML = stRulesHtml(s.rules);
+            const best = s.nocosmic.slice().sort((a, b) => b.sharpe - a.sharpe)[0];
+            const rank = !pl ? 'The random-timing control was not run in this update.'
+                : `Moving the same call windows to random dates ${pl.draws} times gives a median Sharpe of ${dipNum(pl.median)} (95th percentile ${dipNum(pl.p95)}).
+                   The real timing, at ${dipNum(s.metrics.sharpe)}, beats ${dipPct(pl.percentile / 100, 1)} of them.`;
+            document.getElementById('st-robust').innerHTML =
+                `<p class="mb-2">${rank}</p>
+                 <p class="mb-2">Same filters and sizing without Cosmic calls (buy every qualifying dip, hold a fixed period): the best hold reaches Sharpe
+                    ${dipNum(best.sharpe)} (${best.hold} days, max drawdown ${dipPct(best.max_dd)}).</p>
+                 ${stTable(['Hold', 'Buys', 'Sharpe', 'CAGR', 'Max DD'], s.nocosmic.map(n => [n.hold + ' d', dipInt(n.buys), dipNum(n.sharpe), dipPct(n.cagr), dipPct(n.max_dd)]), [0, 1, 1, 1, 1])}
+                 <p class="text-xs text-slate-500 mt-3">Selected on the full 2008–2026 period from about 100,000 setups, picked from a flat neighbourhood. Index prices stand in for ETFs
+                    (tracking error not modelled), positions earn a 1%/yr dividend proxy, costs include brokerage, STT, stamp duty, DP charges and a 0.05% spread. Taxes are not modelled.
+                    Research, not investment advice; you place any trades.</p>`;
+        }
+
+        function stAcctTradeRows(list, core) {
+            return list.map(x => [stDate(x.fill_day) + (x.forward ? ' <span class="text-emerald-400 text-xs">live</span>' : ''),
+                `${escapeHtml(dipName(x.index))} ${stEtf(x.etf)}`, dipPct(x.dip, 1), dipPct(x.size_pct, 1)]
+                .concat(core ? [] : [(x.full_size ? 'Full' : 'Quarter') + (x.short_call ? ' × ½ (shorter call)' : '')])
+                .concat([x.exit_day ? stDate(x.exit_day) : '<span class="text-slate-500">open</span>', escapeHtml(x.exit_reason), dipInt(x.hold_days),
+                    `<span class="${stTone(x.ret)}">${dipPct(x.ret)}</span>`, `<span class="text-slate-400">${escapeHtml(x.driver || '')} · ${dipInt(x.window_days)} d window</span>`]));
+        }
+        function stAcctTradeHead(core) { return ['Bought', 'Index (ETF)', 'Dip', 'Size'].concat(core ? [] : ['Size rule']).concat(['Sold', 'Why', 'Days', 'Return', 'Call']); }
+        function stAcctTradeRight(core) { return [0, 0, 1, 1].concat(core ? [] : [0]).concat([0, 0, 1, 1, 0]); }
+
+        function stRenderTrades() {
+            const s = stStrat(), core = s.id === 'core', t = s.trades.slice().reverse(), shown = stShowAll ? t : t.slice(0, 40);
+            document.getElementById('st-trades').innerHTML = stTable(stAcctTradeHead(core), stAcctTradeRows(shown, core), stAcctTradeRight(core)) + (t.length > 40
+                ? `<button class="text-sm text-slate-400 hover:text-white mt-2" onclick="stShowAll = !stShowAll; stRenderTrades()">${stShowAll ? 'Show the latest 40' : `Show all ${dipInt(t.length)}`}</button>` : '');
+        }
+
+        // ---- live tab: the forward test ----
+        function lvStrat() { return stStrat(lvSel); }
+        function lvSize() { const s = lvStrat(); const v = +document.getElementById('lv-size').value; return v > 0 ? v : lvSizes[s ? s.kind : 'account']; }
+        function lvSizeChanged() { const s = lvStrat(); if (s) lvSizes[s.kind] = lvSize(); lvRenderSignal(); lvRenderCards(); lvRenderPositions(); }
+        function lvSelect(id) { lvSel = id; lvShowAll = false; lvRender(); }
+
+        async function lvMakeActive() {
+            const s = lvStrat();
+            if (!s || !confirm(`Forward-test "${stLabel(s)}" from now on?\n\nAll strategies stay tracked; this only changes which one the page treats as yours.`)) return;
+            const r = await fetch(ST_API + '/active', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: s.id }) });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) { stMsg(d.error || 'Could not change the strategy', true); return; }
+            stActive = d.active; lvRender();
+        }
+
+        function lvRender() {
+            const body = document.getElementById('lv-body'), empty = document.getElementById('lv-empty');
+            if (!stData) {
+                body.classList.add('hidden'); empty.classList.remove('hidden');
+                empty.innerHTML = 'No results yet. Press <strong>Update to latest close</strong> to build them (about a minute).';
+                return;
+            }
+            empty.classList.add('hidden'); body.classList.remove('hidden');
+            document.getElementById('lv-asof').textContent = stAsof();
+            const opt = s => `<option value="${s.id}" ${s.id === lvSel ? 'selected' : ''}>${escapeHtml(stLabel(s))}${s.id === stActive.active ? '  · forward testing' : ''}</option>`;
+            const acct = stData.strategies.filter(s => s.kind === 'account'), lakh = stData.strategies.filter(s => s.kind === 'lakh');
+            document.getElementById('lv-sel').innerHTML = `<optgroup label="Account strategies (fixed account, idle cash in a liquid fund)">${acct.map(opt).join('')}</optgroup>
+                <optgroup label="₹1 lakh per dip (same-day-close fills can't be traded live)">${lakh.map(opt).join('')}</optgroup>`;
+            const s = lvStrat();
+            const since = (stActive.history || []).filter(h => h.id === stActive.active).slice(-1)[0];
+            document.getElementById('lv-active-box').innerHTML = s.id === stActive.active
+                ? `<span class="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">● Forward testing${since && since.from ? ' since ' + stDate(since.from) : ''}</span>`
+                : `<button onclick="lvMakeActive()" class="px-3 py-2 rounded-lg border border-slate-600 text-sm text-slate-200 hover:bg-slate-700">Forward-test this strategy</button>`;
+            document.getElementById('lv-size-label').textContent = s.kind === 'account' ? 'Your account size ₹' : 'Amount per buy ₹';
+            document.getElementById('lv-size').value = lvSizes[s.kind];
+            document.getElementById('lv-desc').textContent = ST_DESC[s.kind === 'account' ? s.id : 'lakh'];
+            lvRenderSignal(); lvRenderCards(); lvRenderPositions(); lvRenderTrades(); lvRenderLog(); lvRenderRules();
+        }
+
+        function lvRenderSignal() {
+            const s = lvStrat(); if (!s) return;
+            const sig = s.signal, size = lvSize(), acct = s.kind === 'account', core = s.id === 'core';
+            const rs = p => dipRs(p * size), lk = n => dipRs(n * size);
+            let head = `From the close on <strong>${stDate(sig.as_of)}</strong>, for the session on <strong>${stDate(sig.next_session)}</strong>.`;
+            if (acct) {
+                head += ' ' + (sig.nifty_below_200dma
+                    ? 'Nifty 50 is <strong class="text-emerald-400">below</strong> its 200-day average, so dips in lagging sectors buy full size.'
+                    : `Nifty 50 is <strong class="text-slate-100">above</strong> its 200-day average, so ${core ? 'the core buys nothing until it falls below' : 'dips buy a quarter size until it falls below'}.`)
+                    + ` The account is ${dipPct(sig.invested)} invested and ${dipPct(sig.cash)} in cash.`;
+            } else {
+                head += ` ${dipInt(s.open.lots)} lots are open (${lk(s.open.cost / 1e5)} at cost).`;
+            }
+            const acts = sig.actions || [];
+            const buy = a => acct
+                ? `<strong>${dipPct(a.size_pct, 1)}</strong> of the account, about <strong>${rs(a.size_pct)}</strong>. The index fell ${dipPct(-a.dip)} at the close${core ? '' : a.full_size ? '; full size' : '; quarter size (market or sector filter not met)'}${a.short_call ? ', halved because only a shorter call is open' : ''}.`
+                : `<strong>${a.lots} × ${lk(1)}</strong> = ${lk(a.lots)} ${escapeHtml(a.when)}. The index fell ${dipPct(-a.dip)} at the close${a.lots > 1 ? ` (${a.lots} open calls)` : ''}.`;
+            const sell = a => acct ? `It is ${dipPct(a.weight)} of the account, about ${rs(a.weight)}.` : `${a.lots} lot${a.lots > 1 ? 's' : ''}.`;
+            const list = acts.length ? `<ul class="space-y-2 mb-4">${acts.map(a => a.type === 'BUY'
+                ? `<li class="p-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-sm"><strong class="text-emerald-300">BUY ${escapeHtml(a.etf || dipName(a.index))}</strong>${a.etf ? ` (${escapeHtml(dipName(a.index))})` : ''}${acct ? ' at the open' : ''}: ${buy(a)}${a.etf ? '' : ' <span class="text-amber-400">This index has no liquid ETF.</span>'}</li>`
+                : `<li class="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-sm"><strong class="text-amber-300">SELL ${escapeHtml(a.etf || dipName(a.index))}</strong>${a.etf ? ` (${escapeHtml(dipName(a.index))})` : ''}: ${escapeHtml(a.why)}, ${escapeHtml(a.when)}. ${sell(a)}</li>`).join('')}</ul>`
+                : '<div class="p-3 rounded-lg border border-slate-700 bg-slate-900/50 text-sm mb-4">No trades for the next session.</div>';
+            const open = sig.rows.filter(r => r.window);
+            let watch;
+            if (!open.length) watch = `<p class="text-sm text-slate-500">No index has an open bullish window${acct ? ` of ${s.cfg.short_w ? s.cfg.short_min : s.cfg.min_wlen} days or more` : ''} right now, so nothing can trigger.</p>`;
+            else if (acct) watch = stTable(
+                ['Index (ETF)', 'Bullish window ends', 'Call', 'Last close', 'Buys if the index closes at or below', 'Sector vs Nifty, 126 days', core ? 'Would buy?' : 'Size if it dips', 'Held'],
+                open.map(r => {
+                    const w = r.window;
+                    const sz = core ? (r.full_size ? '<span class="text-emerald-400">Yes</span>' : '<span class="text-slate-500">No: ' + (!sig.nifty_below_200dma ? 'Nifty above 200-day' : 'sector not lagging') + '</span>')
+                        : (r.full_size ? '<span class="text-emerald-400">Full</span>' : 'Quarter') + (w.long === false ? ' × ½ <span class="text-slate-500">(shorter call)</span>' : '');
+                    return [`<strong>${escapeHtml(dipName(r.index))}</strong> ${stEtf(r.etf)}`, `${stDate(w.end)} <span class="text-slate-500">(${dipInt(w.days)} d)</span>`,
+                        `<span class="text-slate-400">${escapeHtml(w.driver || '')} · ${escapeHtml(w.confidence || '')}</span>`, `<span class="${stTone(r.ret)}">${dipPct(r.ret, 2)}</span>`,
+                        `${stLvl(r.trigger_close)} <span class="text-slate-500">(${dipPct(s.cfg.dip, 1)})</span>`,
+                        r.mom_rel == null ? '—' : `<span class="${r.lagging ? 'text-emerald-400' : ''}">${dipPct(r.mom_rel)} ${r.lagging ? '(lagging)' : '(leading)'}</span>`,
+                        sz, r.held > 0.0005 ? dipPct(r.held) : '—'];
+                }), [0, 0, 0, 1, 1, 1, 0, 1]);
+            else watch = stTable(['Index (ETF)', 'Open calls', 'Latest window ends', 'Last close', 'Buys if the index closes at or below', 'Lots held'],
+                open.map(r => [`<strong>${escapeHtml(dipName(r.index))}</strong> ${stEtf(r.etf)}`, dipInt(r.windows),
+                    `${stDate(r.window.end)} <span class="text-slate-500">${escapeHtml(r.window.driver || '')} · ${escapeHtml(r.window.confidence || '')}</span>`,
+                    `<span class="${stTone(r.ret)}">${dipPct(r.ret, 2)}</span>`, `${stLvl(r.trigger_close)} <span class="text-slate-500">(−1.0%)</span>`, dipInt(r.held_lots)]), [0, 1, 0, 1, 1, 1]);
+            document.getElementById('lv-signal').innerHTML = `<p class="text-sm text-slate-300 mb-3">${head}</p>${list}
+                <div class="text-xs text-slate-400 mb-1">Indices with an open bullish window. Trigger levels are index closes, not ETF prices.</div>${watch}`;
+        }
+
+        function lvRenderCards() {
+            const s = lvStrat(); if (!s) return;
+            const size = lvSize();
+            let cards;
+            if (s.kind === 'account') {
+                const f = s.forward, m = s.metrics, b = s.benchmarks.nifty50;
+                cards = [
+                    ['Since the freeze', f.sessions ? dipPct(f.return) : '—', f.sessions ? `${f.sessions} sessions since ${stDate(f.from)}` : `counts from the first close after ${stDate(f.from)}`],
+                    ['Nifty 50 since the freeze', f.sessions ? dipPct(f.nifty50) : '—', f.sessions ? `Nifty 500 ${dipPct(f.nifty500)}` : 'same period'],
+                    ['Drawdown since the freeze', f.sessions ? dipPct(f.max_dd) : '—', `backtest worst: ${dipPct(m.max_dd)}`],
+                    ['Invested now', dipPct(s.signal.invested), `${dipRs(s.signal.invested * size)} of ${dipRs(size)}`],
+                    ['Backtest CAGR', dipPct(m.cagr), `Nifty 50: ${dipPct(b.cagr)}`],
+                    ['Backtest Sharpe', dipNum(m.sharpe), `Nifty 50: ${dipNum(b.sharpe)}`],
+                    ['Buys a year (backtest)', dipNum(m.buys / ((new Date(stData.prices_last_day) - new Date('2008-01-01')) / 3.156e10), 1), `${dipInt(m.buys)} since 2008`],
+                    ['Random timing', s.placebo ? stOrd(Math.floor(s.placebo.percentile)) + ' pct' : '—', s.placebo ? `of ${s.placebo.draws} draws` : 'not run'],
+                ];
+            } else {
+                const f = s.forward, o = s.open, sm = s.summary, k = size / 1e5;
+                cards = [
+                    ['Buys since the freeze', dipInt(f.buys), `${dipInt(f.closed)} closed · since ${stDate(f.from)}`],
+                    ['Profit since the freeze', f.buys ? dipRs(f.pnl * k) : '—', f.buys ? `on ${dipRs(f.invested * k)} bought` : 'no buys yet'],
+                    ['Open lots', dipInt(o.lots), `${dipRs(o.cost * k)} at cost`],
+                    ['Open lots now worth', dipRs(o.value * k), `<span class="${stTone(o.pnl)}">${o.pnl >= 0 ? '+' : ''}${dipRs(o.pnl * k)}</span>`],
+                    ['Backtest avg per trade', dipPct(sm.mean_trade_ret, 2), `median ${dipPct(sm.median_trade_ret)}`],
+                    ['Backtest win rate', dipPct(sm.win_rate), `${dipInt(sm.buys)} closed buys`],
+                    ['Backtest XIRR', dipPct(sm.xirr), `median hold ${dipInt(sm.median_hold_days)} d`],
+                    ['Backtest peak capital', dipRs(sm.peak_capital * k), `${sm.peak_capital_day || ''} · at ${dipRs(size)} a buy`],
+                ];
+            }
+            document.getElementById('lv-cards').innerHTML = stCards(cards);
+        }
+
+        function lvRenderPositions() {
+            const s = lvStrat(); if (!s) return;
+            const size = lvSize(), el = document.getElementById('lv-positions');
+            const pos = s.open_positions || [];
+            if (!pos.length) { el.innerHTML = `<p class="text-sm text-slate-500">None.${s.kind === 'account' ? ' The account is all in cash.' : ''}</p>`; return; }
+            if (s.kind === 'account') {
+                const p2 = pos.slice().sort((a, b) => b.fill_day.localeCompare(a.fill_day)), tot = p2.reduce((a, p) => a + p.weight, 0);
+                el.innerHTML = `<p class="text-xs text-slate-400 mb-1">${p2.length} lots, ${dipPct(tot)} of the account (about ${dipRs(tot * size)} for your size).</p>` + stTable(
+                    ['Bought', 'Index (ETF)', 'Size at buy', 'Entry (index)', 'Return', 'Now in account', 'Stop below', 'Window ends'],
+                    p2.map(p => [stDate(p.fill_day), `${escapeHtml(dipName(p.index))} ${stEtf(p.etf)}`, dipPct(p.size_pct, 1), stLvl(p.entry),
+                        `<span class="${stTone(p.ret)}">${dipPct(p.ret)}</span>`, `${dipPct(p.weight, 2)} <span class="text-slate-500">${dipRs(p.weight * size)}</span>`,
+                        stLvl(p.stop_level), stDate(p.window_end)]), [0, 0, 1, 1, 1, 1, 1, 0]);
+                return;
+            }
+            // Rs 1 lakh lots, grouped by index and call window
+            const k = size / 1e5, g = {};
+            pos.forEach(p => {
+                const key = p.index + '|' + p.window_end;
+                const x = g[key] = g[key] || { index: p.index, etf: p.etf, end: p.window_end, driver: p.driver, lots: 0, cost: 0, value: 0, first: p.buy_day, last: p.buy_day };
+                x.lots += 1; x.cost += p.invested; x.value += p.invested * (1 + p.ret);
+                if (p.buy_day < x.first) x.first = p.buy_day; if (p.buy_day > x.last) x.last = p.buy_day;
+            });
+            const rows = Object.values(g).sort((a, b) => a.end.localeCompare(b.end));
+            const cost = rows.reduce((a, x) => a + x.cost, 0), val = rows.reduce((a, x) => a + x.value, 0);
+            el.innerHTML = `<p class="text-xs text-slate-400 mb-1">${dipInt(pos.length)} lots in ${rows.length} call windows: ${dipRs(cost * k)} at cost, worth ${dipRs(val * k)} now.</p>` + stTable(
+                ['Index (ETF)', 'Call', 'Window ends', 'Lots', 'Bought', 'At cost', 'Worth now', 'Return'],
+                rows.map(x => [`${escapeHtml(dipName(x.index))} ${stEtf(x.etf)}`, `<span class="text-slate-400">${escapeHtml(x.driver || '')}</span>`, stDate(x.end), dipInt(x.lots),
+                    x.first === x.last ? stDate(x.first) : `${stDate(x.first)} – ${stDate(x.last)}`, dipRs(x.cost * k), dipRs(x.value * k),
+                    `<span class="${stTone(x.value / x.cost - 1)}">${dipPct(x.value / x.cost - 1)}</span>`]), [0, 0, 0, 1, 0, 1, 1, 1]);
+        }
+
+        function lvRenderTrades() {
+            const s = lvStrat(); if (!s) return;
+            const el = document.getElementById('lv-trades');
+            if (s.kind === 'account') {
+                const core = s.id === 'core', t = s.trades.slice().reverse();
+                const fwd = t.filter(x => x.forward), rest = t.filter(x => !x.forward);
+                const shown = fwd.concat(lvShowAll ? rest : rest.slice(0, 15));
+                el.innerHTML = `<p class="text-xs text-slate-400 mb-1">${fwd.length ? `${fwd.length} trades since the freeze (marked live), then the backtest's latest.` : 'No trades since the freeze yet. The backtest’s latest trades:'}</p>`
+                    + stTable(stAcctTradeHead(core), stAcctTradeRows(shown, core), stAcctTradeRight(core))
+                    + (rest.length > 15 ? `<button class="text-sm text-slate-400 hover:text-white mt-2" onclick="lvShowAll = !lvShowAll; lvRenderTrades()">${lvShowAll ? 'Show fewer' : `Show all ${dipInt(t.length)}`}</button>` : '');
+                return;
+            }
+            const t = s.trades, nf = t.filter(x => x.forward).length;
+            el.innerHTML = `<p class="text-xs text-slate-400 mb-1">${nf ? `${nf} buys since the freeze (marked live), then the latest closed trades.` : 'No buys since the freeze yet. The latest closed trades:'}</p>` + stTable(
+                ['Bought', 'Index (ETF)', 'Entry (index)', 'Sold', 'Exit (index)', 'Return', 'Call'],
+                t.map(x => [stDate(x.buy_day) + (x.forward ? ' <span class="text-emerald-400 text-xs">live</span>' : ''), `${escapeHtml(dipName(x.index))} ${stEtf(x.etf)}`,
+                    stLvl(x.buy_px), x.open ? '<span class="text-slate-500">open</span>' : stDate(x.exit_day), x.open ? stLvl(x.now_px) + ' <span class="text-slate-500">now</span>' : stLvl(x.exit_px),
+                    `<span class="${stTone(x.ret)}">${dipPct(x.ret)}</span>`, `<span class="text-slate-400">${escapeHtml(x.driver || '')} · ${escapeHtml((x.confidence || '').replace(' CONFIDENCE', ''))}</span>`]),
+                [0, 0, 1, 0, 1, 1, 0]);
+        }
+
+        function lvRenderLog() {
+            const s = lvStrat(), rows = stLog.filter(r => r.strategy === lvSel), acct = s.kind === 'account';
+            const act = a => a.type === 'BUY' ? `BUY ${escapeHtml(a.etf || dipName(a.index))} ${acct ? dipPct(a.size_pct, 1) : a.lots + ' lot' + (a.lots > 1 ? 's' : '')}`
+                : `SELL ${escapeHtml(a.etf || dipName(a.index))} (${escapeHtml(a.why)})`;
+            document.getElementById('lv-log').innerHTML = rows.length ? stTable(['Close', 'Forward testing?', 'What the rules said'],
+                rows.map(r => [stDate(r.as_of), r.active ? '<span class="text-emerald-400">yes</span>' : '<span class="text-slate-500">no</span>',
+                    (r.actions || []).length ? r.actions.map(act).join(' · ') : '<span class="text-slate-500">no trades</span>']))
+                : `<p class="text-sm text-slate-500">Starts with the first close after ${stDate(stData.frozen_on)}. Each evening's update records what every strategy's rules said at that close.</p>`;
+        }
+
+        function lvRenderRules() {
+            const s = lvStrat();
+            document.getElementById('lv-rules').innerHTML = stRulesHtml(s.rules);
+            const lab = id => { const x = stStrat(id); return x ? stLabel(x) : id; };
+            document.getElementById('lv-history').innerHTML = (stActive.history || []).slice().reverse().map(h =>
+                `<div class="py-1 border-b border-slate-800"><span class="text-slate-400">${h.from ? stDate(h.from) : '—'}</span> · ${escapeHtml(lab(h.id))}</div>`).join('')
+                || '<p class="text-slate-500">None yet.</p>';
+        }
+        document.querySelectorAll('#dx-seg button').forEach(b => b.addEventListener('click', () => dxSelect(b.dataset.v)));
+
+        // ---- runs -------------------------------------------------------------
+        async function dipLoadRuns() {
+            try {
+                const r = await fetch(DIP_API, { credentials: 'same-origin' });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || r.statusText);
+                dipRuns = d.runs || [];
+            } catch (e) {
+                document.getElementById('dip-runs-body').innerHTML = `<tr><td colspan="4" class="py-3 text-red-400">Couldn't load runs: ${escapeHtml(e.message)}</td></tr>`;
+                return;
+            }
+            dipRenderRuns();
+            const active = dipRuns.find(r => ['queued', 'running'].includes((r.status || {}).state));
+            if (active) dipPoll(active.run_id);
+            if (!dipData) {
+                const done = dipRuns.find(r => r.has_results);
+                if (done) dipView(done.run_id);
+            }
+        }
+
+        function dipRenderRuns() {
+            const body = document.getElementById('dip-runs-body');
+            if (!dipRuns.length) { body.innerHTML = '<tr><td colspan="4" class="py-3 text-slate-500">No runs yet. Start one above.</td></tr>'; return; }
+            body.innerHTML = dipRuns.map(run => {
+                const st = run.status || {}, cfg = run.config || {}, state = st.state || '?';
+                const when = dipWhen(st.started_at || st.queued_at);
+                const label = cfg.label ? `<div class="text-slate-300">${escapeHtml(cfg.label)}</div>` : '';
+                const stateTxt = state === 'complete' ? '<span class="text-green-400">✓ complete</span>'
+                    : state === 'error' ? `<span class="text-red-400" title="${escapeHtml(st.error || '')}">✗ failed</span>`
+                    : `<span class="text-blue-400">${escapeHtml(state)} ${st.progress || 0}%</span>`;
+                const loaded = dipData && dipData.run_id === run.run_id ? ' <span class="text-xs text-slate-500">(shown)</span>' : '';
+                return `<tr class="border-b border-slate-800">
+                    <td class="py-2 pr-3">${label}<div class="text-xs text-slate-500">${escapeHtml(run.run_id)} · ${escapeHtml(when)}</div></td>
+                    <td class="py-2 pr-3">${cfg.draws || '—'}</td>
+                    <td class="py-2 pr-3">${stateTxt}${loaded}</td>
+                    <td class="py-2 text-right">
+                        ${run.has_results ? `<button onclick="dipView('${run.run_id}')" class="text-blue-400 hover:text-blue-300 mr-3">View</button><a href="${DIP_API}/${run.run_id}/workbook" class="text-slate-400 hover:text-white mr-3">xlsx</a>` : ''}
+                        ${['queued', 'running'].includes(state) ? '' : `<button onclick="dipDelete('${run.run_id}')" class="text-red-400 hover:text-red-300">Delete</button>`}
+                    </td></tr>`;
+            }).join('');
+        }
+
+        async function dipStart() {
+            const msg = document.getElementById('dip-msg');
+            msg.className = 'text-sm mt-3 text-slate-400'; msg.textContent = 'Starting…';
+            try {
+                const r = await fetch(DIP_API, {
+                    method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ draws: +document.getElementById('dip-draws').value, label: document.getElementById('dip-label').value.trim() })
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || r.statusText);
+                msg.textContent = '';
+                document.getElementById('dip-label').value = '';
+                await dipLoadRuns();
+                dipPoll(d.run_id);
+            } catch (e) {
+                msg.className = 'text-sm mt-3 text-red-400'; msg.textContent = e.message;
+            }
+        }
+
+        function dipPoll(runId) {
+            clearTimeout(dipPollTimer);
+            const box = document.getElementById('dip-active');
+            box.classList.remove('hidden');
+            document.getElementById('dip-run-btn').disabled = true;
+            const tick = async () => {
+                let st = {};
+                try {
+                    const r = await fetch(`${DIP_API}/${runId}/status`, { credentials: 'same-origin' });
+                    st = await r.json();
+                } catch (e) { dipPollTimer = setTimeout(tick, 5000); return; }
+                document.getElementById('dip-active-msg').textContent = st.message || st.state || '';
+                document.getElementById('dip-active-pct').textContent = (st.progress || 0) + '%';
+                document.getElementById('dip-active-bar').style.width = (st.progress || 0) + '%';
+                if (['queued', 'running'].includes(st.state)) { dipPollTimer = setTimeout(tick, 4000); return; }
+                box.classList.add('hidden');
+                document.getElementById('dip-run-btn').disabled = false;
+                if (st.state === 'error') {
+                    const msg = document.getElementById('dip-msg');
+                    msg.className = 'text-sm mt-3 text-red-400'; msg.textContent = 'Run failed: ' + (st.error || 'unknown error');
+                }
+                dipData = null;
+                await dipLoadRuns();
+            };
+            tick();
+        }
+
+        async function dipDelete(runId) {
+            if (!confirm(`Delete run ${runId} and its results? This can't be undone.`)) return;
+            const r = await fetch(`${DIP_API}/${runId}`, { method: 'DELETE', credentials: 'same-origin' });
+            if (!r.ok) { const d = await r.json().catch(() => ({})); alert(d.error || 'Delete failed'); return; }
+            if (dipData && dipData.run_id === runId) { dipData = null; document.getElementById('dip-results').classList.add('hidden'); }
+            dipLoadRuns();
+        }
+
+        async function dipView(runId) {
+            const r = await fetch(`${DIP_API}/${runId}/results`, { credentials: 'same-origin' });
+            if (!r.ok) { alert('Could not load results'); return; }
+            dipData = await r.json();
+            document.getElementById('dip-results').classList.remove('hidden');
+            const cfg = (dipRuns.find(x => x.run_id === runId) || {}).config || {};
+            document.getElementById('dip-res-title').textContent = cfg.label ? `Results: ${cfg.label}` : 'Results';
+            document.getElementById('dip-res-sub').textContent =
+                `Run ${dipData.run_id} · prices through ${dipData.prices_last_day} · ${dipData.draws} random-timing draws · engine ${dipData.engine_replay.replace('replay_', '').replace('.jsonl', '')}`;
+            document.getElementById('dip-xlsx').href = `${DIP_API}/${runId}/workbook`;
+            dipRenderRuns();
+            dipRender();
+        }
+
+        // ---- segmented controls -------------------------------------------------
+        function dipSeg(id, key, after) {
+            const el = document.getElementById(id);
+            el.querySelectorAll('button').forEach(b => {
+                b.classList.toggle('on', b.dataset.v === dipSel[key]);
+                b.onclick = () => { dipSel[key] = b.dataset.v; dipSeg(id, key, after); after(); };
+            });
+        }
+
+        function dipRender() {
+            if (!dipData) return;
+            dipSeg('dip-seg-conf', 'conf', dipRender);
+            dipSeg('dip-seg-cap', 'cap', dipRender);
+            dipSeg('dip-seg-fill', 'fill', dipRender);
+            dipSeg('dip-seg-mode', 'mode', dipRenderChart);
+            dipSeg('dip-seg-month', 'month', dipRenderMonthly);
+            dipSeg('dip-seg-group', 'group', dipRenderGroups);
+            dipRenderHeadline();
+            dipRenderChart();
+            dipRenderVariants();
+            dipRenderBench();
+            dipRenderYearly();
+            dipRenderMonthly();
+            dipRenderSectors();
+            dipRenderGroups();
+            dipRenderCosts();
+        }
+
+        // ---- by call window length / holding period ------------------------------------
+        function dipRenderGroups() {
+            const v = dipVar(dipCurId()); if (!v) return;
+            const box = document.getElementById('dip-groups'), sub = document.getElementById('dip-groups-sub');
+            const rows = (v.groups || {})[dipSel.group];
+            if (!rows) {
+                sub.textContent = '';
+                box.innerHTML = '<div class="text-sm text-slate-400 py-2">This run predates the window-length breakdown. Start a new run above to see it.</div>';
+                return;
+            }
+            const isWin = dipSel.group === 'window';
+            sub.innerHTML = isWin
+                ? 'Each call\'s window, from its first day to its end, is known the day the call is made, so this split uses no hindsight. A call\'s window decides how long its buys can be held.'
+                : 'Each buy\'s actual holding period. It depends on when the dip came inside the window, so it describes the result but isn\'t a rule you could have followed in advance.';
+            const maxShare = Math.max(...rows.map(r => Math.abs(r.share_of_pnl || 0)), 0.01);
+            const ord = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'));
+            const rank = r => r.random_percentile == null ? '—' : r.random_percentile >= 99.95 ? 'above all' : ord(Math.round(r.random_percentile));
+            const top = r => {
+                const t = r.top_call || {};
+                if (!t.index || r.buys < 2) return '—';
+                return `${escapeHtml(dipName(t.index))} <span class="text-slate-500">${escapeHtml((t.signal_day || '').slice(0, 7))} → ${escapeHtml((t.window_end || '').slice(0, 7))}</span> · ${dipRs(t.pnl)}`;
+            };
+            const head = ['Group'].concat(isWin ? ['Calls', 'Calls that bought'] : [])
+                .concat(['Buys', 'Avg return', 'Median', 'Win rate', 'Avg hold (d)', 'XIRR', 'Every dip', 'Edge', 'Random median', 'Random rank',
+                         'Share of profit', 'Top 3 calls\' share', 'Edge without top call', 'Biggest call']);
+            box.innerHTML = `<table class="w-full text-sm"><thead><tr class="text-slate-400 border-b border-slate-700">
+                ${head.map((h, i) => `<th class="py-2 pr-3 font-medium ${i === 0 || h === 'Biggest call' ? 'text-left' : 'num'}">${h}</th>`).join('')}</tr></thead><tbody>
+                ${rows.map(r => {
+                    const few = r.buys < 30;
+                    const share = r.share_of_pnl || 0, w = Math.round(64 * Math.abs(share) / maxShare);
+                    return `<tr class="border-b border-slate-800 ${few ? 'text-slate-500' : ''}">
+                        <td class="py-2 pr-3">${escapeHtml(r.group)}${few ? ' <span class="text-xs">(few trades)</span>' : ''}</td>
+                        ${isWin ? `<td class="py-2 pr-3 num">${dipInt(r.calls)}</td><td class="py-2 pr-3 num">${dipInt(r.calls_that_bought)}</td>` : ''}
+                        <td class="py-2 pr-3 num">${dipInt(r.buys)}</td><td class="py-2 pr-3 num">${dipPct(r.avg_return, 2)}</td>
+                        <td class="py-2 pr-3 num">${dipPct(r.median_return)}</td><td class="py-2 pr-3 num">${dipPct(r.win_rate)}</td>
+                        <td class="py-2 pr-3 num">${dipInt(r.avg_hold_days)}</td><td class="py-2 pr-3 num">${dipPct(r.xirr)}</td>
+                        <td class="py-2 pr-3 num">${dipPct(r.everydip_avg_return, 2)}</td><td class="py-2 pr-3 num ${few ? '' : 'font-semibold'}">${dipSigned(r.edge_vs_everydip)}</td>
+                        <td class="py-2 pr-3 num">${dipPct(r.random_median, 2)}</td><td class="py-2 pr-3 num ${few ? '' : 'font-semibold'}">${rank(r)}</td>
+                        <td class="py-2 pr-3 num"><span style="display:inline-block;vertical-align:middle;height:8px;width:${w}px;border-radius:0 4px 4px 0;background:${share < 0 ? 'var(--dip-neg)' : 'var(--dip-pos)'};margin-right:6px"></span>${dipPct(share, 0)}</td>
+                        <td class="py-2 pr-3 num">${dipPct(r.top3_share_of_pnl, 0)}</td><td class="py-2 pr-3 num">${dipSigned(r.edge_without_top_call)}</td>
+                        <td class="py-2 pr-3 text-xs">${top(r)}</td></tr>`;
+                }).join('')}</tbody></table>`;
+        }
+
+        function dipSelectVariant(id) {
+            const [core, fill] = id.split('__');
+            dipSel.conf = core.startsWith('high') ? 'high' : 'all';
+            dipSel.cap = core.endsWith('cap1L') ? 'cap1L' : 'separate';
+            dipSel.fill = fill;
+            dipRender();
+        }
+
+        // ---- headline -------------------------------------------------------------
+        function dipRenderHeadline() {
+            const v = dipVar(dipCurId()); if (!v) return;
+            const s = v.stats, rnd = v.random || {}, ix = dipData.benchmarks.indices || {};
+            const pctl = rnd.percentile;
+            const rank = pctl == null ? '' : pctl >= 99.95 ? `above all ${rnd.draws} random-timing draws` : `at the ${pctl.toFixed(1)}th percentile of ${rnd.draws} random-timing draws`;
+            const luck = pctl == null ? '' : pctl >= 95
+                ? `rank <strong>${rank}</strong> (median ${dipPct(rnd.median)}), so the timing is unlikely to be luck.`
+                : `rank only <strong>${rank}</strong> (median ${dipPct(rnd.median)}), so it could be luck.`;
+            const years = (v.yearly || []).slice().sort((a, b) => b.pnl - a.pnl);
+            const top2 = years.slice(0, 2), share = s.total_pnl ? top2.reduce((a, y) => a + y.pnl, 0) / s.total_pnl : null;
+            document.getElementById('dip-answer').innerHTML =
+                `<strong>${escapeHtml(dipData.cores[v.core].label.replace(/Rs /g, '₹'))}, bought at ${escapeHtml(dipData.fills[v.fill].toLowerCase())}.</strong>
+                 ${dipInt(s.buys)} buys from ${dipInt(s.calls_that_bought)} calls returned <strong>${dipPct(s.avg_return_per_trade, 2)}</strong> on average
+                 (median ${dipPct(s.median_return_per_trade)}), winning ${dipPct(s.win_rate)} of the time, for ${dipRs(s.total_pnl)} profit and an XIRR of ${dipPct(s.xirr_all)}.
+                 Buying the same sectors on every dip and holding as long returned ${dipPct(s.everydip_same_sectors_avg_return)}, so the calls add
+                 <strong>${dipSigned(s.edge_vs_everydip)}</strong> per trade. Against random dates the real calls ${luck}
+                 Sharpe ${dipNum(s.sharpe_rf0)} vs ${dipNum((ix.NIFTY || {}).sharpe_rf0)} for holding the Nifty 50.
+                 ${share != null && top2.length === 2 ? `${top2[0].period} and ${top2[1].period} produced ${dipPct(share, 0)} of the profit.` : ''}`;
+            const cards = [
+                ['Avg return per trade', dipPct(s.avg_return_per_trade, 2), `median ${dipPct(s.median_return_per_trade)}`],
+                ['Win rate', dipPct(s.win_rate), `${dipInt(s.wins)} won : ${dipInt(s.losses)} lost`],
+                ['XIRR', dipPct(s.xirr_all), `avg hold ${dipInt(s.avg_hold_days)} days`],
+                ['Sharpe (rf 0% / 6.5%)', `${dipNum(s.sharpe_rf0)} / ${dipNum(s['sharpe_rf6.5'])}`, `Nifty 50: ${dipNum((ix.NIFTY || {}).sharpe_rf0)} / ${dipNum((ix.NIFTY || {})['sharpe_rf6.5'])}`],
+                ['Total profit', dipRs(s.total_pnl), `on ${dipRs(s.total_invested)} bought`],
+                ['Peak capital', dipRs(s.peak_capital), `${s.peak_capital_day || ''} · avg ${dipRs(s.avg_capital_outstanding_when_invested)}`],
+                ['Max drawdown', dipPct(s.max_drawdown), 'of growth of ₹100'],
+                ['Edge vs every dip', dipSigned(s.edge_vs_everydip), `random timing: ${pctl == null ? '—' : pctl >= 99.95 ? 'above all draws' : pctl.toFixed(1) + 'th percentile'}`],
+            ];
+            document.getElementById('dip-cards').innerHTML = cards.map(([t, v1, sub]) =>
+                `<div class="p-4 rounded-xl border border-slate-700 bg-slate-900/50">
+                    <div class="text-xs text-slate-400">${t}</div>
+                    <div class="text-2xl font-semibold mt-1">${v1}</div>
+                    <div class="text-xs text-slate-500 mt-1">${sub}</div></div>`).join('') +
+                (s.open_buys ? `<div class="col-span-2 lg:col-span-4 text-xs text-slate-500">Still open (windows not yet ended, not in the figures above): ${dipInt(s.open_buys)} buys, ${dipRs(s.open_invested)} invested, ${dipRs(s.open_mtm_pnl)} marked to market.</div>` : '');
+        }
+
+        // ---- chart ------------------------------------------------------------------
+        function dipSeries() {
+            const cur = dipCurId(), fill = dipSel.fill, cv = dipData.curves.variants, g = dipData.curves.global;
+            const out = DIP_CORE_ORDER.map((core, i) => {
+                const c = cv[core + '__' + fill] || {};
+                return { key: core, label: DIP_CORE_SHORT[core], slot: i + 1, style: 'solid', strong: core + '__' + fill === cur,
+                    data: { twr: c.strategy_twr, pnl: c.strategy_pnl, cap: c.strategy_cap } };
+            });
+            const c = cv[cur] || {}, short = DIP_CORE_SHORT[cur.split('__')[0]];
+            out.push({ key: 'everydip', label: `Every dip, same sectors (vs ${short})`, slot: 5, style: 'dash',
+                data: { twr: c.everydip_twr, pnl: c.everydip_pnl, cap: c.everydip_cap } });
+            out.push({ key: 'dipshold', label: 'Buy every dip in all 37 & hold', slot: 6, style: 'dash',
+                data: { twr: g.dipshold_twr, pnl: g.dipshold_pnl, cap: g.dipshold_cap } });
+            out.push({ key: 'nifty', label: 'Nifty 50 buy & hold', slot: 7, style: 'dash', data: { twr: g.nifty_twr } });
+            out.push({ key: 'cnx500', label: 'Nifty 500 buy & hold', slot: 8, style: 'dash', data: { twr: g.cnx500_twr } });
+            out.push({ key: 'n50same', label: `Same buys in Nifty 50 (${short})`, slot: 7, style: 'dot', data: { twr: c.n50_same_twr, pnl: c.n50_same_pnl } });
+            out.push({ key: 'n500same', label: `Same buys in Nifty 500 (${short})`, slot: 8, style: 'dot', data: { twr: c.n500_same_twr, pnl: c.n500_same_pnl } });
+            return out;
+        }
+        // lines switched off per view; buy-every-dip-and-hold runs ~40x the strategy's rupee scale, so it starts off in the rupee views
+        const dipHiddenBy = { twr: new Set(['n50same', 'n500same']), pnl: new Set(['dipshold']), cap: new Set(['dipshold']) };
+
+        function dipRenderChart() {
+            if (!dipData) return;
+            const mode = dipSel.mode, series = dipSeries(), dates = dipData.curves.dates, dipHidden = dipHiddenBy[mode];
+            const notes = {
+                twr: 'Time-weighted: each day\'s mark-to-market profit over the capital invested the day before, chained. Idle cash earns nothing and isn\'t counted, so strategies that are often out of the market compare fairly with buy-and-hold.',
+                pnl: 'Rupees: realised profit plus open positions at market. Nifty buy-and-hold has no rupee scale (it isn\'t a stream of ₹1 lakh buys), so it shows only in Growth of ₹100. Buy every dip & hold starts unticked here: it deploys far more money, so its line dwarfs the rest.',
+                cap: 'Rupees invested and not yet sold, at cost. Buy-and-hold indices have no deployment schedule. Buy every dip & hold starts unticked: it never sells, so its capital only grows.'
+            };
+            document.getElementById('dip-chart-note').textContent = notes[mode];
+            document.getElementById('dip-log').disabled = mode !== 'twr';
+            if (mode !== 'twr') document.getElementById('dip-log').checked = false;
+
+            document.getElementById('dip-legend').innerHTML = series.map(s => {
+                const has = !!s.data[mode];
+                const on = has && !dipHidden.has(s.key);
+                return `<label class="${on ? '' : 'off'}" title="${has ? '' : 'Not available in this view'}">
+                    <input type="checkbox" ${on ? 'checked' : ''} ${has ? '' : 'disabled'} onchange="dipToggle('${s.key}', this.checked)">
+                    <span class="dip-sw ${s.style === 'dash' ? 'dash' : s.style === 'dot' ? 'dot' : ''}" style="border-top-color:var(--dip-s${s.slot})"></span>
+                    <span class="${s.strong ? 'font-semibold text-slate-200' : 'text-slate-300'}">${escapeHtml(s.label)}${s.strong ? ' (selected)' : ''}</span></label>`;
+            }).join('');
+
+            if (typeof Chart === 'undefined') { setTimeout(dipRenderChart, 300); return; }
+            const th = window.KaggerTheme ? KaggerTheme.colors() : { text: '#a0a0b8', grid: '#2a2a3a', strong: '#f0f0f5' };
+            const datasets = series.filter(s => s.data[mode] && !dipHidden.has(s.key)).map(s => ({
+                label: s.label, data: s.data[mode], borderColor: dipCss('--dip-s' + s.slot), backgroundColor: dipCss('--dip-s' + s.slot),
+                borderWidth: s.strong ? 2.5 : (s.style === 'solid' ? 1.5 : 2), borderDash: s.style === 'dash' ? [6, 4] : s.style === 'dot' ? [2, 3] : [],
+                pointRadius: 0, pointHoverRadius: 4, pointHoverBorderWidth: 2, pointHoverBorderColor: th.surface || '#16161f', tension: 0, spanGaps: true,
+            }));
+            const fmtY = mode === 'twr' ? (v => '₹' + (v >= 1000 ? Math.round(v).toLocaleString('en-IN') : v.toFixed(0))) : dipRs;
+            const cfg = {
+                type: 'line',
+                data: { labels: dates, datasets },
+                options: {
+                    responsive: true, maintainAspectRatio: false, animation: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            itemSort: (a, b) => b.parsed.y - a.parsed.y,
+                            callbacks: {
+                                title: items => 'Week of ' + new Date(items[0].label).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
+                                label: it => ` ${it.dataset.label}: ${fmtY(it.parsed.y)}`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: th.text, maxRotation: 0, autoSkip: false,
+                                callback: function (val, i) { const d = dates[i]; const prev = dates[i - 1]; return (!prev || d.slice(0, 4) !== prev.slice(0, 4)) && +d.slice(0, 4) % 2 === 0 ? d.slice(0, 4) : null; } } },
+                        y: { type: document.getElementById('dip-log').checked ? 'logarithmic' : 'linear', grid: { color: th.grid }, border: { display: false },
+                             ticks: { color: th.text, callback: v => fmtY(v), maxTicksLimit: 8 } }
+                    }
+                },
+                plugins: [{
+                    // scale_ui.js puts `zoom: 0.9` on <body> on high-DPI laptops, and Chart.js maps the pointer with
+                    // unzoomed offsets, so the hover lands left of the mouse (worse further right). Re-map the pointer
+                    // from clientX/Y against the canvas's on-screen box, which is in the same zoomed space.
+                    id: 'dipZoomFix',
+                    beforeEvent(chart, args) {
+                        const e = args.event, n = e.native;
+                        const p = n && ((n.touches && n.touches[0]) || (n.changedTouches && n.changedTouches[0]) || n);
+                        if (!p || p.clientX == null) return;
+                        const r = chart.canvas.getBoundingClientRect();
+                        if (!r.width || !r.height) return;
+                        e.x = (p.clientX - r.left) / r.width * chart.width;
+                        e.y = (p.clientY - r.top) / r.height * chart.height;
+                        const a = chart.chartArea;
+                        args.inChartArea = e.x >= a.left && e.x <= a.right && e.y >= a.top && e.y <= a.bottom;
+                    }
+                }, {
+                    id: 'dipCrosshair',
+                    afterDatasetsDraw(chart) {
+                        const a = chart.tooltip && chart.tooltip.getActiveElements();
+                        if (!a || !a.length) return;
+                        const x = a[0].element.x, { top, bottom } = chart.chartArea, ctx = chart.ctx;
+                        ctx.save(); ctx.strokeStyle = th.text; ctx.globalAlpha = 0.5; ctx.lineWidth = 1;
+                        ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke(); ctx.restore();
+                    }
+                }]
+            };
+            if (dipChart) dipChart.destroy();
+            dipChart = new Chart(document.getElementById('dip-chart'), cfg);
+            dipRenderChartTable(series, mode, fmtY);
+        }
+
+        function dipToggle(key, on) { const h = dipHiddenBy[dipSel.mode]; if (on) h.delete(key); else h.add(key); dipRenderChart(); }
+
+        function dipRenderChartTable(series, mode, fmtY) {
+            const dates = dipData.curves.dates, rows = [];
+            dates.forEach((d, i) => { if (i === dates.length - 1 || dates[i + 1].slice(0, 4) !== d.slice(0, 4)) rows.push(i); });
+            const vis = series.filter(s => s.data[mode]);
+            document.getElementById('dip-chart-table').innerHTML = `<table class="text-xs w-full"><thead><tr class="text-slate-400 border-b border-slate-700">
+                <th class="py-1 pr-3 text-left font-medium">Week</th>${vis.map(s => `<th class="py-1 pr-3 num font-medium">${escapeHtml(s.label)}</th>`).join('')}</tr></thead>
+                <tbody>${rows.map(i => `<tr class="border-b border-slate-800"><td class="py-1 pr-3">${dates[i]}</td>${vis.map(s => `<td class="py-1 pr-3 num">${s.data[mode][i] == null ? '—' : fmtY(s.data[mode][i])}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+        }
+        window.addEventListener('kagger:themechange', () => { if (dipData) setTimeout(dipRenderChart, 50); });
+
+        // ---- variants table -------------------------------------------------------------
+        function dipRenderVariants() {
+            const cur = dipCurId();
+            const cols = [
+                ['Buys', s => dipInt(s.buys)], ['Avg return', s => dipPct(s.avg_return_per_trade, 2)], ['Median', s => dipPct(s.median_return_per_trade)],
+                ['Avg ₹/trade', s => dipRs(s.avg_capital_per_trade)], ['Avg profit/trade', s => dipRs(s.avg_profit_per_trade_rs)],
+                ['Win rate', s => dipPct(s.win_rate)], ['Won : lost', s => dipNum(s.win_loss_count_ratio) + ' : 1'],
+                ['Avg win', s => dipPct(s.avg_win)], ['Avg loss', s => dipPct(s.avg_loss)], ['Payoff', s => dipNum(s.payoff_ratio_avgwin_over_avgloss)],
+                ['Avg hold (d)', s => dipInt(s.avg_hold_days)], ['Total profit', s => dipRs(s.total_pnl)], ['XIRR', s => dipPct(s.xirr_all)],
+                ['Peak capital', s => dipRs(s.peak_capital)], ['Avg capital out', s => dipRs(s.avg_capital_outstanding_when_invested)],
+                ['Sharpe 0%', s => dipNum(s.sharpe_rf0)], ['Sharpe 6.5%', s => dipNum(s['sharpe_rf6.5'])], ['Max DD', s => dipPct(s.max_drawdown)],
+                ['Every dip', s => dipPct(s.everydip_same_sectors_avg_return, 2)], ['Edge', s => dipSigned(s.edge_vs_everydip)],
+                ['Random %ile', (s, v) => v.random && v.random.percentile != null ? v.random.percentile.toFixed(1) : '—'],
+                ['Open buys', s => dipInt(s.open_buys)],
+            ];
+            const rows = DIP_CORE_ORDER.flatMap(core => Object.keys(dipData.fills).map(f => dipVar(core + '__' + f)).filter(Boolean));
+            document.getElementById('dip-variants').innerHTML = `<table class="w-full text-sm"><thead><tr class="text-slate-400 border-b border-slate-700">
+                <th class="py-2 pr-3 text-left font-medium">Calls · overlap</th><th class="py-2 pr-3 text-left font-medium">Buy at</th>
+                ${cols.map(c => `<th class="py-2 pr-3 num font-medium">${c[0]}</th>`).join('')}</tr></thead><tbody>
+                ${rows.map(v => `<tr class="border-b border-slate-800 cursor-pointer hover:bg-slate-700/30 ${v.id === cur ? 'dip-row-sel' : ''}" onclick="dipSelectVariant('${v.id}')">
+                    <td class="py-2 pr-3 ${v.id === cur ? 'font-semibold' : ''}">${DIP_CORE_SHORT[v.core]}</td><td class="py-2 pr-3">${escapeHtml(dipData.fills[v.fill])}</td>
+                    ${cols.map(c => `<td class="py-2 pr-3 num">${c[1](v.stats, v)}</td>`).join('')}</tr>`).join('')}
+                </tbody></table>`;
+        }
+
+        // ---- benchmarks -----------------------------------------------------------------
+        function dipRenderBench() {
+            const v = dipVar(dipCurId()); if (!v) return;
+            const s = v.stats, ed = (v.everydip || {}).stats || {}, sd = v.same_days || {}, b = dipData.benchmarks, dh = b.dips_hold || {}, ix = b.indices || {};
+            const short = DIP_CORE_SHORT[v.core] + ' · ' + dipData.fills[v.fill].toLowerCase();
+            document.getElementById('dip-bench-sub').textContent = `Strategy rows follow the selected variant (${short}). Buy-and-hold rows are the same for every variant.`;
+            const rows = [
+                { name: 'Strategy (selected)', strong: true, buys: s.buys, ret: s.avg_return_per_trade, win: s.win_rate, pnl: s.total_pnl, x: s.xirr_all, s0: s.sharpe_rf0, s6: s['sharpe_rf6.5'], dd: s.max_drawdown,
+                  note: 'Buys on 1% dips inside the bullish windows, sells at window end' },
+                { name: 'Every dip, same sectors, same hold', buys: ed.buys, ret: ed.avg_return_per_trade, win: ed.win_rate, pnl: ed.total_pnl, x: ed.xirr_all, s0: ed.sharpe_rf0, s6: ed['sharpe_rf6.5'], dd: ed.max_drawdown,
+                  note: 'Ignores the calls: every 1% dip in the sectors the strategy traded, each held as long as the strategy\'s average buy. The cleanest test of timing.' },
+                { name: 'Same buys in Nifty 50', buys: s.buys, ret: (sd.n50 || {}).avg_return, win: (sd.n50 || {}).win_rate, pnl: (sd.n50 || {}).pnl,
+                  note: 'Same dates, amounts and exits, but in the Nifty 50 instead of the sector. Tests sector choice.' },
+                { name: 'Same buys in Nifty 500', buys: s.buys, ret: (sd.n500 || {}).avg_return, win: (sd.n500 || {}).win_rate, pnl: (sd.n500 || {}).pnl,
+                  note: 'As above, in the Nifty 500.' },
+                { name: 'Buy every dip in all 37 & hold', buys: dh.buys, ret: dh.avg_return_per_trade, pnl: dh.pnl, x: dh.xirr, s0: dh.sharpe_rf0, s6: dh['sharpe_rf6.5'], dd: dh.max_drawdown,
+                  note: `₹1 lakh on every 1% dip in every index, never sold (unrealised, valued ${dipData.prices_last_day}). Peak capital ${dipRs(dh.peak_capital)}.` },
+                { name: (ix.NIFTY || {}).label || 'Nifty 50 buy & hold', ret: null, x: (ix.NIFTY || {}).cagr, s0: (ix.NIFTY || {}).sharpe_rf0, s6: (ix.NIFTY || {})['sharpe_rf6.5'], dd: (ix.NIFTY || {}).max_drawdown,
+                  note: `Lump sum held since 2008, total return ${dipPct((ix.NIFTY || {}).total_return, 0)}. XIRR column shows CAGR.` },
+                { name: (ix.CNX500 || {}).label || 'Nifty 500 buy & hold', ret: null, x: (ix.CNX500 || {}).cagr, s0: (ix.CNX500 || {}).sharpe_rf0, s6: (ix.CNX500 || {})['sharpe_rf6.5'], dd: (ix.CNX500 || {}).max_drawdown,
+                  note: `Total return ${dipPct((ix.CNX500 || {}).total_return, 0)}. XIRR column shows CAGR.` },
+            ];
+            document.getElementById('dip-bench').innerHTML = `<table class="w-full text-sm"><thead><tr class="text-slate-400 border-b border-slate-700">
+                <th class="py-2 pr-3 text-left font-medium">Benchmark</th><th class="py-2 pr-3 num font-medium">Buys</th><th class="py-2 pr-3 num font-medium">Avg return/trade</th>
+                <th class="py-2 pr-3 num font-medium">Win rate</th><th class="py-2 pr-3 num font-medium">Profit</th><th class="py-2 pr-3 num font-medium">XIRR / CAGR</th>
+                <th class="py-2 pr-3 num font-medium">Sharpe 0%</th><th class="py-2 pr-3 num font-medium">Sharpe 6.5%</th><th class="py-2 pr-3 num font-medium">Max DD</th>
+                <th class="py-2 text-left font-medium">What it is</th></tr></thead><tbody>
+                ${rows.map(r => `<tr class="border-b border-slate-800 ${r.strong ? 'dip-row-sel' : ''}">
+                    <td class="py-2 pr-3 ${r.strong ? 'font-semibold' : ''}">${escapeHtml(r.name)}</td><td class="py-2 pr-3 num">${dipInt(r.buys)}</td>
+                    <td class="py-2 pr-3 num">${dipPct(r.ret, 2)}</td><td class="py-2 pr-3 num">${dipPct(r.win)}</td><td class="py-2 pr-3 num">${dipRs(r.pnl)}</td>
+                    <td class="py-2 pr-3 num">${dipPct(r.x)}</td><td class="py-2 pr-3 num">${dipNum(r.s0)}</td><td class="py-2 pr-3 num">${dipNum(r.s6)}</td>
+                    <td class="py-2 pr-3 num">${dipPct(r.dd)}</td><td class="py-2 text-xs text-slate-400" style="white-space:normal;min-width:260px">${escapeHtml(r.note)}</td></tr>`).join('')}
+                </tbody></table>`;
+        }
+
+        // ---- year / month ---------------------------------------------------------------
+        function dipYearGrowth(arr) {
+            // calendar-year change of a weekly growth-of-100 series
+            const dates = dipData.curves.dates, out = {};
+            let prevEnd = null;
+            dates.forEach((d, i) => {
+                const last = i === dates.length - 1 || dates[i + 1].slice(0, 4) !== d.slice(0, 4);
+                if (!last || !arr || arr[i] == null) return;
+                const start = prevEnd == null ? arr.find(x => x != null) : prevEnd;
+                out[d.slice(0, 4)] = arr[i] / start - 1; prevEnd = arr[i];
+            });
+            return out;
+        }
+
+        function dipRenderYearly() {
+            const v = dipVar(dipCurId()); if (!v) return;
+            const c = dipData.curves.variants[v.id] || {}, g = dipData.curves.global;
+            const gS = dipYearGrowth(c.strategy_twr), gN = dipYearGrowth(g.nifty_twr), g5 = dipYearGrowth(g.cnx500_twr);
+            const tot = (v.yearly || []).reduce((a, y) => ({ buys: a.buys + y.buys, cap: a.cap + y.capital_deployed, pnl: a.pnl + y.pnl }), { buys: 0, cap: 0, pnl: 0 });
+            document.getElementById('dip-yearly').innerHTML = `<table class="w-full text-sm"><thead><tr class="text-slate-400 border-b border-slate-700">
+                <th class="py-2 pr-3 text-left font-medium">Year bought</th><th class="py-2 pr-3 num font-medium">Buys</th><th class="py-2 pr-3 num font-medium">Capital deployed</th>
+                <th class="py-2 pr-3 num font-medium">Profit</th><th class="py-2 pr-3 num font-medium">Return</th><th class="py-2 pr-3 num font-medium">XIRR</th>
+                <th class="py-2 pr-3 num font-medium">Win rate</th><th class="py-2 pr-3 num font-medium">Avg hold (d)</th><th class="py-2 pr-3 num font-medium">Avg capital out</th>
+                <th class="py-2 pr-3 num font-medium border-l border-slate-700 pl-3" title="Calendar-year change in the time-weighted curve">Strategy (TWR)</th>
+                <th class="py-2 pr-3 num font-medium">Nifty 50</th><th class="py-2 pr-3 num font-medium">Nifty 500</th></tr></thead><tbody>
+                ${(v.yearly || []).map(y => `<tr class="border-b border-slate-800"><td class="py-2 pr-3">${y.period}</td><td class="py-2 pr-3 num">${dipInt(y.buys)}</td>
+                    <td class="py-2 pr-3 num">${dipRs(y.capital_deployed)}</td><td class="py-2 pr-3 num">${dipRs(y.pnl)}</td><td class="py-2 pr-3 num">${dipPct(y.return)}</td>
+                    <td class="py-2 pr-3 num">${dipPct(y.xirr)}</td><td class="py-2 pr-3 num">${dipPct(y.win_rate)}</td><td class="py-2 pr-3 num">${dipInt(y.avg_hold_days)}</td>
+                    <td class="py-2 pr-3 num">${dipRs(y.avg_capital_outstanding)}</td><td class="py-2 pr-3 num border-l border-slate-700 pl-3">${dipPct(gS[y.period])}</td>
+                    <td class="py-2 pr-3 num">${dipPct(gN[y.period])}</td><td class="py-2 pr-3 num">${dipPct(g5[y.period])}</td></tr>`).join('')}
+                <tr class="font-semibold"><td class="py-2 pr-3">All</td><td class="py-2 pr-3 num">${dipInt(tot.buys)}</td><td class="py-2 pr-3 num">${dipRs(tot.cap)}</td>
+                    <td class="py-2 pr-3 num">${dipRs(tot.pnl)}</td><td class="py-2 pr-3 num">${dipPct(tot.cap ? tot.pnl / tot.cap : null)}</td><td class="py-2 pr-3 num">${dipPct(v.stats.xirr_all)}</td>
+                    <td class="py-2 pr-3 num">${dipPct(v.stats.win_rate)}</td><td class="py-2 pr-3 num">${dipInt(v.stats.avg_hold_days)}</td><td colspan="4"></td></tr>
+                </tbody></table>
+                <p class="text-xs text-slate-500 mt-2">Left block: trades grouped by purchase year (this year's buys may still be open and are excluded). Right block: what the curves did in each calendar year, for comparison with the indices.</p>`;
+        }
+
+        function dipCellBg(val, maxAbs, seq) {
+            if (val == null || !maxAbs) return 'transparent';
+            const t = Math.min(1, Math.abs(val) / maxAbs);
+            const pct = Math.round(12 + 78 * Math.sqrt(t));
+            if (seq) return `color-mix(in oklab, var(--dip-pos) ${pct}%, var(--dip-mid))`;
+            return `color-mix(in oklab, ${val >= 0 ? 'var(--dip-pos)' : 'var(--dip-neg)'} ${pct}%, var(--dip-mid))`;
+        }
+
+        function dipRenderMonthly() {
+            const v = dipVar(dipCurId()); if (!v) return;
+            const key = dipSel.month, seq = key === 'capital_deployed';
+            const fmt = key === 'return' ? (x => dipPct(x, 0)) : dipRs;
+            const by = {};
+            (v.monthly || []).forEach(m => { const [y, mo] = m.period.split('-'); (by[y] = by[y] || {})[+mo] = m; });
+            const vals = (v.monthly || []).map(m => m[key]).filter(x => x != null && isFinite(x));
+            // clip the colour scale at the 95th percentile so a single crash month doesn't wash out the rest
+            const sorted = vals.map(Math.abs).sort((a, b) => a - b), maxAbs = sorted[Math.floor(0.95 * (sorted.length - 1))] || 1;
+            const yearly = Object.fromEntries((v.yearly || []).map(y => [y.period, y]));
+            const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            const cell = (m, label) => {
+                if (!m) return '<td class="cell text-slate-600">·</td>';
+                const x = m[key], t = Math.min(1, Math.abs(x) / maxAbs);
+                const ink = t > 0.55 ? 'color:#fff' : '';
+                const tip = `${label}: ${dipInt(m.buys)} buys · ${dipRs(m.capital_deployed)} deployed · profit ${dipRs(m.pnl)} · return ${dipPct(m.return)} · XIRR ${dipPct(m.xirr)} · win ${dipPct(m.win_rate)} · avg hold ${dipInt(m.avg_hold_days)} d`;
+                return `<td class="cell" style="background:${dipCellBg(x, maxAbs, seq)};${ink}" data-tip="${escapeHtml(tip)}">${fmt(x)}</td>`;
+            };
+            document.getElementById('dip-monthly').innerHTML = `<table class="w-full dip-heat" onmousemove="dipTip(event)" onmouseleave="dipTip(null)">
+                <thead><tr class="text-slate-400 text-xs"><th class="py-1 pr-2 text-left font-medium">Year</th>${MONTHS.map(m => `<th class="py-1 font-medium">${m}</th>`).join('')}<th class="py-1 font-medium border-l border-slate-700">Year</th></tr></thead>
+                <tbody>${Object.keys(by).sort().map(y => `<tr><td class="pr-2 text-xs text-slate-400">${y}</td>
+                    ${MONTHS.map((mn, i) => cell(by[y][i + 1], `${mn} ${y}`)).join('')}
+                    <td class="cell font-semibold border-l border-slate-700">${yearly[y] ? fmt(yearly[y][key]) : '—'}</td></tr>`).join('')}</tbody></table>
+                <div class="flex items-center gap-2 text-xs text-slate-400 mt-3">
+                    ${seq ? `<span>less</span><span style="display:inline-block;width:160px;height:10px;border-radius:4px;background:linear-gradient(90deg, color-mix(in oklab, var(--dip-pos) 12%, var(--dip-mid)), var(--dip-pos))"></span><span>more capital</span>`
+                          : `<span>loss</span><span style="display:inline-block;width:200px;height:10px;border-radius:4px;background:linear-gradient(90deg, var(--dip-neg), var(--dip-mid), var(--dip-pos))"></span><span>profit</span>`}
+                    <span class="ml-3">· by month of purchase · hover a cell for details · blank: no buys</span></div>`;
+        }
+
+        function dipTip(e) {
+            let tip = document.getElementById('dip-tip');
+            if (!tip) {
+                tip = document.createElement('div'); tip.id = 'dip-tip';
+                tip.className = 'fixed z-50 px-3 py-2 rounded-lg text-xs bg-slate-900 border border-slate-600 text-slate-200 pointer-events-none shadow-lg';
+                tip.style.maxWidth = '320px'; document.body.appendChild(tip);
+            }
+            const t = e && e.target.closest && e.target.closest('[data-tip]');
+            if (!t) { tip.style.display = 'none'; return; }
+            tip.textContent = t.dataset.tip; tip.style.display = 'block';
+            // the tooltip lives inside <body>, which scale_ui.js may zoom; fixed offsets get zoomed too, so undo it
+            const z = parseFloat(getComputedStyle(document.body).zoom) || 1;
+            const x = Math.min(e.clientX + 14, window.innerWidth - 330 * z);
+            tip.style.left = (x / z) + 'px'; tip.style.top = ((e.clientY + 14) / z) + 'px';
+        }
+
+        // ---- sectors ------------------------------------------------------------------
+        function dipSortSectors(k) {
+            if (dipSel.sortKey === k) dipSel.sortDir = -dipSel.sortDir; else { dipSel.sortKey = k; dipSel.sortDir = k === 'index' ? 1 : -1; }
+            dipRenderSectors();
+        }
+
+        function dipRenderSectors() {
+            const v = dipVar(dipCurId()); if (!v) return;
+            const cols = [
+                ['index', 'Index', r => `${escapeHtml(dipName(r.index))} <span class="text-xs text-slate-500">${escapeHtml(r.index)}</span>`, false],
+                ['calls_that_bought', 'Calls', r => dipInt(r.calls_that_bought)], ['buys', 'Buys', r => dipInt(r.buys)],
+                ['invested', 'Invested', r => dipRs(r.invested)], ['pnl', 'Profit', r => dipRs(r.pnl)],
+                ['avg_return', 'Avg return', r => dipPct(r.avg_return, 2)], ['median_return', 'Median', r => dipPct(r.median_return)],
+                ['win_rate', 'Win rate', r => dipPct(r.win_rate)], ['wins', 'Won : lost', r => `${dipInt(r.wins)} : ${dipInt(r.losses)}`],
+                ['avg_win', 'Avg win', r => dipPct(r.avg_win)], ['avg_loss', 'Avg loss', r => dipPct(r.avg_loss)],
+                ['avg_hold_days', 'Avg hold (d)', r => dipInt(r.avg_hold_days)], ['xirr', 'XIRR', r => dipPct(r.xirr)],
+                ['everydip_avg_return', 'Every dip', r => dipPct(r.everydip_avg_return, 2)], ['edge_vs_everydip', 'Edge', r => dipSigned(r.edge_vs_everydip)],
+                ['random_median', 'Random median', r => dipPct(r.random_median, 2)], ['random_percentile', 'Random %ile', r => r.random_percentile == null ? '—' : r.random_percentile.toFixed(0)],
+                ['first_buy', 'First buy', r => escapeHtml(r.first_buy || '—')],
+            ];
+            const k = dipSel.sortKey, dir = dipSel.sortDir;
+            const rows = (v.sectors || []).slice().sort((a, b) => {
+                const x = k === 'index' ? dipName(a.index) : a[k], y = k === 'index' ? dipName(b.index) : b[k];
+                if (x == null) return 1; if (y == null) return -1;
+                return (x > y ? 1 : x < y ? -1 : 0) * dir;
+            });
+            const tot = rows.reduce((a, r) => ({ buys: a.buys + r.buys, inv: a.inv + r.invested, pnl: a.pnl + r.pnl }), { buys: 0, inv: 0, pnl: 0 });
+            document.getElementById('dip-sectors').innerHTML = `<table class="w-full text-sm"><thead><tr class="text-slate-400 border-b border-slate-700">
+                ${cols.map(c => `<th class="py-2 pr-3 font-medium dip-sort ${c[0] === 'index' ? 'text-left' : 'num'}" onclick="dipSortSectors('${c[0]}')">${c[1]}${k === c[0] ? (dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}
+                </tr></thead><tbody>
+                ${rows.map(r => `<tr class="border-b border-slate-800">${cols.map(c => `<td class="py-2 pr-3 ${c[0] === 'index' ? '' : 'num'}">${c[2](r)}</td>`).join('')}</tr>`).join('')}
+                <tr class="font-semibold"><td class="py-2 pr-3">All sectors</td><td></td><td class="py-2 pr-3 num">${dipInt(tot.buys)}</td><td class="py-2 pr-3 num">${dipRs(tot.inv)}</td>
+                    <td class="py-2 pr-3 num">${dipRs(tot.pnl)}</td><td class="py-2 pr-3 num">${dipPct(tot.inv ? tot.pnl / tot.inv : null, 2)}</td><td colspan="${cols.length - 6}"></td></tr>
+                </tbody></table>`;
+            const sk = v.skipped_calls || {};
+            const parts = Object.entries(sk).map(([why, n]) => `${n} ${why}`);
+            document.getElementById('dip-skipped').textContent = parts.length ? `Bullish calls with no tradeable index, skipped: ${parts.join(' · ')}.` : '';
+        }
+
+        // ---- costs --------------------------------------------------------------------
+        function dipRenderCosts() {
+            const rows = dipData.cost_sensitivity || [], spreads = [...new Set(rows.map(r => r.half_spread))].sort((a, b) => a - b);
+            document.getElementById('dip-costs').innerHTML = `<table class="w-full text-sm"><thead><tr class="text-slate-400 border-b border-slate-700">
+                <th class="py-2 pr-3 text-left font-medium">Variant</th>
+                ${spreads.map(h => `<th class="py-2 pr-3 num font-medium">Avg return · ${(100 * h).toFixed(2)}% half-spread</th>`).join('')}
+                ${spreads.map(h => `<th class="py-2 pr-3 num font-medium">Profit · ${(100 * h).toFixed(2)}%</th>`).join('')}</tr></thead><tbody>
+                ${DIP_CORE_ORDER.map(core => {
+                    const by = Object.fromEntries(rows.filter(r => r.core === core).map(r => [r.half_spread, r]));
+                    return `<tr class="border-b border-slate-800"><td class="py-2 pr-3">${DIP_CORE_SHORT[core]}</td>
+                        ${spreads.map(h => `<td class="py-2 pr-3 num">${dipPct((by[h] || {}).avg_return_per_trade, 2)}</td>`).join('')}
+                        ${spreads.map(h => `<td class="py-2 pr-3 num">${dipRs((by[h] || {}).pnl)}</td>`).join('')}</tr>`;
+                }).join('')}</tbody></table>`;
+        }
+
+        // =====================================================================
+        // Forward ledger of published Cosmic Macro reports (Backtest tab)
+        // =====================================================================
+        let lgReports = [];
+        function lgWhen(iso) { if (!iso) return '—'; const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+        function lgList(v) { if (!v) return ''; try { const a = JSON.parse(v); if (Array.isArray(a)) return a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(', '); } catch (e) { } return v; }
+        async function lgLoad() {
+            const body = document.getElementById('lg-body');
+            try {
+                const r = await fetch('/api/admin/cosmic-ledger/reports', { credentials: 'same-origin' });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || r.statusText);
+                lgReports = d.reports || [];
+            } catch (e) {
+                body.innerHTML = `<tr><td colspan="7" class="py-3 text-red-400">Couldn't load the ledger: ${escapeHtml(e.message)}</td></tr>`;
+                return;
+            }
+            if (!lgReports.length) { body.innerHTML = '<tr><td colspan="7" class="py-3 text-slate-500">No published reports recorded yet. The next Cosmic Macro run will add one.</td></tr>'; return; }
+            body.innerHTML = lgReports.map(rp => `<tr class="border-b border-slate-800">
+                <td class="py-2 pr-3">${escapeHtml(lgWhen(rp.published_at_utc))}</td>
+                <td class="py-2 pr-3">${escapeHtml(rp.region_focus || '—')}</td>
+                <td class="py-2 pr-3 text-xs text-slate-400">${escapeHtml(rp.model || '—')}${rp.reasoning_effort ? ' · ' + escapeHtml(rp.reasoning_effort) : ''}${rp.engine_mode ? ' · engine ' + escapeHtml(rp.engine_mode) : ''}</td>
+                <td class="py-2 pr-3 num text-right">${rp.n_crystal_ball ?? '—'}</td>
+                <td class="py-2 pr-3 num text-right">${rp.n_trigger_calendar ?? '—'}</td>
+                <td class="py-2 pr-3 num text-right">${rp.analysis_seconds ? Math.round(rp.analysis_seconds / 60) + ' min' : '—'}</td>
+                <td class="py-2 text-right"><button onclick="lgCalls('${escapeHtml(rp.run_id)}')" class="text-blue-400 hover:text-blue-300">Calls</button></td></tr>`).join('');
+        }
+
+        async function lgCalls(runId) {
+            const box = document.getElementById('lg-calls');
+            const rp = lgReports.find(r => r.run_id === runId) || {};
+            box.classList.remove('hidden');
+            box.innerHTML = '<div class="text-slate-500 text-sm">Loading…</div>';
+            try {
+                const q = rp.published_at_utc ? '?since=' + encodeURIComponent(rp.published_at_utc) : '';
+                const r = await fetch('/api/admin/cosmic-ledger/calls' + q, { credentials: 'same-origin' });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || r.statusText);
+                const calls = (d.calls || []).filter(c => c.run_id === runId);
+                box.innerHTML = `<div class="flex items-center justify-between mb-2"><h3 class="text-sm font-medium text-slate-300">Calls in the report published ${escapeHtml(rp.published_at_utc ? lgWhen(rp.published_at_utc) + ' IST' : runId)} (${calls.length})</h3>
+                    <button onclick="document.getElementById('lg-calls').classList.add('hidden')" class="text-slate-400 hover:text-white text-sm">Close</button></div>
+                    <div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-left text-slate-400 border-b border-slate-700">
+                    <th class="py-2 pr-3 font-medium">Section</th><th class="py-2 pr-3 font-medium">Call</th><th class="py-2 pr-3 font-medium">Confidence</th>
+                    <th class="py-2 pr-3 font-medium">Probability</th><th class="py-2 pr-3 font-medium">Timeframe</th><th class="py-2 pr-3 font-medium">Trigger date</th>
+                    <th class="py-2 pr-3 font-medium">Category</th><th class="py-2 font-medium">Instruments / action</th></tr></thead><tbody>
+                    ${calls.map(c => `<tr class="border-b border-slate-800 align-top">
+                        <td class="py-2 pr-3 text-xs text-slate-400">${escapeHtml(c.section)}</td>
+                        <td class="py-2 pr-3" style="white-space:normal;min-width:280px">${escapeHtml(c.prediction || '')}${c.counter_dasha ? ' <span class="text-xs text-amber-400">counter-dasha</span>' : ''}</td>
+                        <td class="py-2 pr-3">${escapeHtml(c.confidence || '—')}</td><td class="py-2 pr-3">${escapeHtml(c.probability || '—')}</td>
+                        <td class="py-2 pr-3">${escapeHtml(c.timeframe || '—')}</td><td class="py-2 pr-3">${escapeHtml(c.trigger_date || '—')}</td>
+                        <td class="py-2 pr-3">${escapeHtml(c.category || '—')}</td>
+                        <td class="py-2 text-xs text-slate-400" style="white-space:normal;min-width:200px">${escapeHtml(lgList(c.tradeable_instruments) || lgList(c.action) || lgList(c.markets_affected) || '—')}</td></tr>`).join('')}
+                    </tbody></table></div>`;
+            } catch (e) {
+                box.innerHTML = `<div class="text-red-400 text-sm">Couldn't load calls: ${escapeHtml(e.message)}</div>`;
             }
         }
     </script>

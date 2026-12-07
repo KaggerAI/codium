@@ -1,38 +1,19 @@
 {
   "success": true,
-  "ran_at": "2026-12-03 19:28:14 IST",
+  "ran_at": "2026-12-06 22:29:35 IST",
   "dry_run": false,
-  "sitemap_entries": 5980,
-  "rows_before": 6159,
-  "rows_after": 6171,
-  "added": 12,
+  "sitemap_entries": 5985,
+  "rows_before": 6178,
+  "rows_after": 6179,
+  "added": 1,
   "added_tickers": [
-    "540221",
-    "IRBIT",
-    "890245",
-    "ENCUBE",
-    "TMCINDIA",
-    "13521231",
-    "14620288",
-    "TRAVELPLUS",
-    "11570168",
-    "13570140",
-    "14530029",
-    "13521324"
+    "AIRPRO"
   ],
-  "updated": 3,
+  "updated": 1,
   "updates": [
     {
-      "trendlyne_id": "3212713",
-      "Stock Name": "Icodex Publishing Solutions Ltd -> Icodex Ltd"
-    },
-    {
-      "trendlyne_id": "3730660",
-      "Ticker": "13160115 -> INTEGRIS"
-    },
-    {
-      "trendlyne_id": "3736197",
-      "Ticker": "17154262 -> SWARA"
+      "trendlyne_id": "1095",
+      "Ticker": "ROML -> RAJCC"
     }
   ],
   "ambiguous": [
@@ -128,20 +109,6 @@
       "sitemap_name": "Rnit Ai Solutions Ltd"
     },
     {
-      "trendlyne_id": "87738",
-      "ticker": "DRL",
-      "name": "Dhanuka Realty Ltd",
-      "sitemap_ticker": "DIRL",
-      "sitemap_name": "Dhanuka Infra Realty Ltd"
-    },
-    {
-      "trendlyne_id": "87872",
-      "ticker": "AMJUMBO",
-      "name": "A And M Jumbo Bags Ltd",
-      "sitemap_ticker": "PARAMPARA",
-      "sitemap_name": "Parampara Dairy Delights Ltd"
-    },
-    {
       "trendlyne_id": "113089",
       "ticker": "542057",
       "name": "Bcpl Railway Infrastructure Ltd",
@@ -214,5 +181,5 @@
   ],
   "conflicts": [],
   "error": null,
-  "duration_seconds": 0.6
+  "duration_seconds": 0.9
 }
