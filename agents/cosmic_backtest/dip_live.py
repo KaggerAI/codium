@@ -1,5 +1,7 @@
 """
-dip_live.py - the two account strategies from dip_lab (frozen core + blended) for the admin "Dip strategy" tab,
+dip_live.py - the account strategies from dip_lab (Selective = FINAL, Scaled = BLENDED, Scaled + 6-month calls = WIDE,
+Balanced, 1.5% trigger, ticket grows = BALANCED15_GROW, Other sectors: buy when a 6-month call starts = CALLSTART)
+for the admin "Dip strategy" tab,
 run to the latest close, with the next session's signal and a forward log.
 
     venv\\Scripts\\python.exe -m agents.cosmic_backtest.dip_live --draws 200
@@ -16,7 +18,7 @@ One refresh:
      what the rules said on each day from the freeze date on.
 
 The engine replay is a pure function of the date, so the backtest run through today IS the paper account:
-trades filled after FROZEN_ON were never seen when the rules were chosen, and the page reports them apart.
+the page reports trades after each strategy's freeze date separately.
 
 Output: data/cosmic_backtest/dip_live/{status.json, latest.json, signal_log.jsonl, log.txt}
 """
@@ -37,6 +39,7 @@ from agents.cosmic_backtest.dip_runner import Status, _clean, ensure_replay, rea
 from agents.cosmic_backtest.prices import data_dir
 
 FROZEN_ON = "2026-12-05"   # the rules were chosen on data up to this day; later trades are out of sample
+HYBRID_FROZEN_ON = "2026-12-14"
 
 # Each rule is {"rule": what it says, "why": the reason}. The figures in "why" come from re-running the
 # 2008-2026 backtest with that one rule removed or changed (scratch ablation, 2026-12-05). The rules were picked
@@ -52,11 +55,13 @@ _VOL_WHY = ("A rupee in a jumpy index moves the account more than a rupee in a c
             "from producing a tiny or a huge buy.")
 
 STRATEGIES = [
-    {"id": "core", "kind": "account", "label": "Core (frozen)", "cfg": L.FINAL_STRATEGY, "rules": [
-        _R("Trade only the 17 NSE indices that have a liquid ETF. In practice 6 trade: Bank Nifty, Fin Services, Metal, "
-           "IT, Pharma and Healthcare, the only sectors the engine has given long calls.",
-           "An index you can't buy through an ETF can't be traded with real money. Using all 37 indices also did "
-           "worse: Sharpe 0.78 instead of 0.90, worst fall -26% instead of -13%."),
+    {"id": "core", "kind": "account", "label": "Selective", "cfg": L.FINAL_STRATEGY, "rules": [
+        _R("Trade only the 17 indices picked on 5 Dec as having a liquid ETF. In practice 6 trade: Bank Nifty, Fin "
+           "Services, Metal, IT, Pharma and Healthcare, the only sectors the engine has given long calls.",
+           "A 13 Dec recheck of every NSE ETF found 6 more indices with a liquid ETF (Infrastructure, Midcap 100, "
+           "Smallcap 100, Consumption, Energy, EV); the frozen rule keeps the 17. Adding the 6 does worse: Sharpe 0.78 "
+           "instead of 0.90, worst fall -26% instead of -13%, almost all from Infrastructure, the only one of them with "
+           "long calls. So leaving them out now rests on the backtest, not on what can be traded."),
         _R("Wait for a bullish HIGH or MEDIUM Cosmic call whose window runs at least 201 days from the day it is "
            "made. The window comes from the call's horizon, worked out with astronomy, never from prices.",
            "Only the long calls (Saturn, Rahu/Ketu and Jupiter cycles) beat random timing; the 1-month tactical "
@@ -90,69 +95,149 @@ STRATEGIES = [
            "0.89, worst fall -14%); a tighter 15% stop cut returns more than it cut risk."),
         _R("Idle cash sits in a liquid fund (6.5% a year assumed) and holdings earn a 1% a year dividend allowance. "
            "Costs: about 0.07% per buy and 0.06% + Rs 15 per sell.",
-           "Core is about 80% in cash on average, so what the cash earns matters."),
+           "Selective is about 80% in cash on average, so what the cash earns matters."),
     ]},
-    {"id": "blended", "kind": "account", "label": "Blended (sized by the drop)", "cfg": L.BLENDED_STRATEGY, "rules": [
-        _R("Trade only the 17 NSE indices that have a liquid ETF (in practice the same 6 as Core).",
-           "Tradable with real money. All 37 indices: Sharpe 0.71 instead of 0.875, worst fall -32% instead of -18.5%."),
+    {"id": "blended", "kind": "account", "label": "Scaled", "cfg": L.BLENDED_STRATEGY,
+     "frozen_on": HYBRID_FROZEN_ON, "rules": [
+        _R("Trade only the 17 indices picked on 5 Dec as having a liquid ETF (in practice the same 6 as Selective).",
+           "Keeping the original list isolates the effect of changing purchase sizes."),
         _R("Wait for a bullish HIGH or MEDIUM Cosmic call whose window runs at least 201 days from the day it is made.",
-           "Same as Core: only the long calls beat random timing. Any length: Sharpe 0.82, worst fall -28%."),
+           "These longer windows allow time for a sector to recover."),
         _R("The index closes 1.5% or more below the previous session's close, on a day inside the window before "
            "its last session.",
-           "Half of Core's 3%, so more dips trade and less money sits idle. The sizing rule below keeps small dips small."),
-        _R("Base size grows with the fall: 2% of the account for a 3% fall, in proportion (1.5% buys 1%, 6% buys "
-           "4%), and stops growing at a 9% fall (6%).",
-           "Bigger falls are better entries, so they get more money. A flat 2% for every dip: Sharpe 0.82."),
-        _R("Full size when both of Core's filters hold (Nifty 50 below its 200-day average, and the sector trailing "
+           "Half of Selective's 3%, so more dips trade and less money sits idle. The sizing rule below keeps small dips small."),
+        _R("Hybrid sizing uses the invested share at the dip day's close. For a 3% fall, the base is 1.5% of "
+           "equity up to 20% invested, rises linearly to 3% at 40% invested and stays there above 40%. "
+           "Multiply by the fall divided by 3%, capped at 3 times the base for a fall of 9% or more.",
+           "At 30% invested the base is 2.25%. It falls again as exposure drops. All buys at the same open "
+           "share this base. Existing positions keep their units."),
+        _R("Full size when both of Selective's filters hold (Nifty 50 below its 200-day average, and the sector trailing "
            "Nifty 50 over 126 sessions); a quarter of the size otherwise.",
-           "Keeps most of the filters' edge while still putting idle cash to work. Skipping those dips, as Core "
-           "does: Sharpe 0.91 but only 25% invested. Buying them at full size: Sharpe 0.59, worst fall -39%."),
-        _R("Then x the volatility multiplier, as in Core. The largest possible buy is 12% of the account. " + _VOL_RULE,
-           _VOL_WHY + " It matters more here than in Core: without it Sharpe 0.79, worst fall -32%."),
+           "The quarter-size rule limits exposure to dips that fail either filter."),
+        _R("Apply the volatility multiplier. The largest possible buy is 18% of the account. " + _VOL_RULE,
+           "For a 3% base, a 9% fall and a 2x volatility multiplier, a full-size order reaches 18% before limits."),
         _R("Buy at the next session's open.",
            "The fall is known only at the close, so the next open is the first price you can trade at."),
         _R("At most 50% of the account in any one index; one buy per index per day; never more than the cash "
            "available. If two calls on the same index qualify the same day, the one that passes the filters "
            "wins, and its window decides when that buy is sold.",
-           "Blended buys more often than Core, so its cap is looser; in the backtest it was rarely hit."),
-        _R("Skip a buy that comes to less than 0.4% of the account after those limits.",
-           "Too small to matter once costs are paid. Small dips that fail the filters usually fall under this, so in "
-           "practice they don't trade."),
+           "Scaled buys more often than Selective, so its cap is looser; in the backtest it was rarely hit."),
+        _R("After limits, skip buys below 20% of the Hybrid base (0.30% to 0.60% of equity).",
+           "At 30% invested the minimum is 0.45% of equity. The minimum applies to every buy, including quarter-size orders."),
         _R("Sell each buy at the close of its call's last trading day.",
            "That is where the call's view ends."),
         _R("Stop: if a close is 25% or more below a buy's entry price, sell that buy at the next open. The call "
            "stays open, so a later dip can buy again.",
-           "Without it: Sharpe 0.85, worst fall -23%."),
+           "This limits the risk from an individual entry during a prolonged decline."),
         _R("Idle cash sits in a liquid fund (6.5% a year assumed) and holdings earn a 1% a year dividend allowance. "
            "Costs: about 0.07% per buy and 0.06% + Rs 15 per sell.",
-           "Blended is about two-thirds in cash on average, so what the cash earns matters."),
+           "Scaled is about two-thirds in cash on average, so what the cash earns matters."),
     ]},
 ]
 
 _B = STRATEGIES[1]["rules"]
 STRATEGIES.append({
-    "id": "wide", "kind": "account", "label": "Blended + shorter calls (half size)", "cfg": L.WIDE_STRATEGY, "rules": [
-        _R("Trade only the 17 NSE indices that have a liquid ETF. The shorter calls bring in up to 11 of them; "
-           "Blended trades 6.",
-           "Tradable with real money. The shorter-call rule applies to every index alike: limiting it to the indices "
-           "that never got a long call would use hindsight, since that is known only from the full history. This "
-           "strategy is Blended plus the shorter calls, so the figures in the other 'why' lines are Blended's."),
+    "id": "wide", "kind": "account", "label": "Scaled + 6-month calls", "cfg": L.WIDE_STRATEGY,
+    "frozen_on": HYBRID_FROZEN_ON, "rules": [
+        _R("Trade only the 17 indices picked on 5 Dec as having a liquid ETF. The shorter calls bring in up to 11 of "
+           "them; Scaled trades 6.",
+           "Every eligible index uses the same shorter-call rule. Picking indices by their future call history would use hindsight."),
         _R("Long calls: a bullish HIGH or MEDIUM Cosmic call whose window runs at least 201 days from the day it is "
            "made buys at the sizes below.", _B[1]["why"]),
         _R("Shorter calls: a window of 32 to 200 days also buys, at half the size a long call would. In practice "
            "these are the engine's 6-month 'sustained' calls and some Mars calls; 1-month tactical calls (28-31 days) "
            "and Moon calls (0-2 days) stay out.",
-           "Spreads the account across more sectors. Minimums of 3, 28, 32, 60, 100 and 150 days were tested: 3 and "
-           "28 days are the same as no minimum, and 32 to 150 days give nearly the same result, because the engine "
-           "issues almost no calls between 50 and 150 days. Half size was the middle ground: quarter size adds only "
-           "about 50 buys in 18 years, full size cuts Sharpe to 0.84 and deepens the worst fall to -30%. None of them "
-           "beat Blended itself (Sharpe 0.863 here against 0.875, worst fall -24% against -18.5%)."),
+           "These calls reach more sectors. The half-size multiplier applies after calculating the shared Hybrid base."),
     ] + _B[2:7] + [
         _R("At most 50% of the account in any one index; one buy per index per day; never more than the cash "
            "available. If several calls qualify on one index the same day, a long call wins over a shorter one, then "
            "one that passes the filters; that call's window decides when the buy is sold.", _B[7]["why"]),
     ] + _B[8:],
 })
+
+# The Flat 'Balanced' rule with the ticket growing with the account (2026-12-13, at the user's request; minimum window
+# 400 -> 365 days on 2026-12-14, also at the user's request, re-frozen that day). Figures in "why" come from dip_lab
+# runs of 2026-12-14 (scratch whatif_1214.py / bal365_rules.py), not from ablations.
+STRATEGIES.append({
+    "id": "balanced15", "kind": "account", "label": "Balanced, 1.5% trigger, ticket grows",
+    "cfg": L.BALANCED15_GROW_STRATEGY, "frozen_on": "2026-12-14", "rules": [
+        _R("Trade any of the 37 NSE indices (each from its launch date).",
+           "This is the Flat Rs 1 lakh family's universe. In practice only 7 ever trade, all with a liquid ETF: Metal "
+           "(50% of the backtest profit), IT (15%), Infrastructure (14%; INFRAIETF or INFRABEES), Bank Nifty (9%), Fin "
+           "Services (6%), Pharma (4%) and Healthcare (3%). None of the 10 indices without an ETF ever traded. Leaving "
+           "Infrastructure out (the old 17-index list) gives Sharpe 0.84, CAGR 13.8%, worst fall -13.2%."),
+        _R("Wait for a bullish HIGH or MEDIUM Cosmic call whose window runs at least 365 days from the day it is made: "
+           "Saturn, Rahu and Ketu transits, and the 1-year Jupiter calls on Bank Nifty and Fin Services.",
+           "Changed from 400 days on 14 Dec, to bring in Bank Nifty and Fin Services: Sharpe 0.69 -> 0.75, CAGR 13.0% "
+           "-> 14.5%, worst fall -16.6% -> -18.5%. It sits on a knife-edge: the Jupiter calls are mostly exactly 365 "
+           "days, so a 366-day cut-off gives Sharpe 0.68. Shorter is worse: at 201 days one 337-day Jupiter call on "
+           "banks (Jan-Dec 2008) buys all through the 2008 crash and sells near the bottom (Sharpe 0.65, worst fall "
+           "-28%); at 6 months the 184-day calls come in, whose buys earned 3.5% each against 24% for 400+ day calls "
+           "(Sharpe 0.61, worst fall -35%)."),
+        _R("The index closes 1.5% or more below the previous session's close, on a day inside the window before its "
+           "last session.",
+           "Your choice over the 2% trigger, which does about the same (CAGR 14.46%, Sharpe 0.76, worst fall -18.8%, "
+           "1,373 buys against 14.48%, 0.75, -18.5% and 2,329): close enough to be noise, and more trades rest on "
+           "more evidence."),
+        _R("Size: 0.21% of the account (valued at the previous close) for a 1.5% fall, growing in proportion to the "
+           "fall (3% buys 0.42%) and capped at 6x (1.27%) from a 9% fall. No market filter, no sector filter, no "
+           "volatility sizing.",
+           "Proportional sizing up to 6x gave the best CAGR and Sharpe together in the search over Flat sizing "
+           "rules. A share of the account instead of a fixed Rs 1 lakh keeps profits invested: with fixed tickets "
+           "the invested share decays as the pot grows, and this rule made CAGR 10.35% and Sharpe 0.56 that way. "
+           "0.21% is Rs 1 lakh on Rs 4.72 crore, the most the 400-day fixed-ticket rule ever had in trades at once, "
+           "which is known only from the whole history, so the size uses hindsight. It was kept when the cut-off "
+           "moved to 365 days."),
+        _R("Buy at the next session's open.",
+           "The fall is known only at the close, so the next open is the first price you can trade at."),
+        _R("One buy per index per day; if several calls are open on that index, the one with the longest window "
+           "takes it and decides when the buy is sold. No limit per index or sector; never more than the cash "
+           "available (no borrowing), and a buy under 0.04% of the account is skipped.",
+           "Same as the Flat rule it comes from. Cash is the only limit, so in a run of dips the pot can run "
+           "short: in the backtest 78 buys ran into it; 8 were cut to the cash left and 70 skipped because too little "
+           "was left."),
+        _R("Sell each buy at the close of its call's last trading day. No stop loss.",
+           "That is where the call's view ends. The Flat rules never had a stop, and one wasn't tested for this rule."),
+        _R("Idle cash sits in a liquid fund (6.5% a year assumed) and holdings earn a 1% a year dividend allowance. "
+           "Costs: about 0.07% per buy and 0.06% + Rs 15 per sell.",
+           "About two-thirds of the account is in cash on average, so what the cash earns matters."),
+    ]})
+
+# The sectors the strategies above never trade (2026-12-14, at the user's request). Figures in "why" come from the
+# 2026-12-14 search (scratch rest_lab.py / rest_grid.py / rest_check2.py): ~35,000 setups on 2008-2026.
+STRATEGIES.append({
+    "id": "callstart6", "kind": "account", "label": "Other sectors: buy when a 6-month call starts",
+    "cfg": L.CALLSTART_STRATEGY, "frozen_on": "2026-12-14", "rules": [
+        _R("Trade only Auto, FMCG, Realty, Energy, Oil & Gas and Defence: sectors the other strategies never trade, "
+           "each with a liquid ETF.",
+           "The engine never gives these sectors a call of 201+ days, so the long-call strategies can't buy them. Chemicals "
+           "and Railways have no index; Tourism and Commodities have thin ETFs and Housing has none. Adding PSU Bank, "
+           "Private Bank, Fin Services ex-Bank, Consumption and EV gives Sharpe 0.83 against 0.86. In the backtest 5 "
+           "trade: Oil & Gas's calls came before its price history starts. Defence carries a lot: without it Sharpe "
+           "0.65. Mirae's ENERGY ETF trades only about Rs 1 crore a day, so split a large Energy buy."),
+        _R("Wait for a bullish HIGH or MEDIUM Cosmic call whose window runs at least 32 days from the day it is made: in "
+           "practice the engine's 6-month (about 182-day) calls on these sectors, and Mars calls on Defence.",
+           "Adding the 1-month calls (3-31 days) drops Sharpe to 0.42 and deepens the worst fall to -24%; on their "
+           "own, 1-month calls bought at the start made a median Sharpe of 0.39 across setups. HIGH calls only: 0.74."),
+        _R("Buy at the open of the session after the call's first day. No dip is needed.",
+           "Waiting for a dip did worse. Dips bought inside these calls and sold when the window ended made at best "
+           "Sharpe 0.49 (1-month calls lost money). Held 18 months they reached 0.72, but random call dates did nearly "
+           "as well (the real ones beat 79% of them), so that gain came from the sectors, not the timing."),
+        _R("Size: 10% of the account (valued at the previous close) times a volatility multiplier: 20% divided by the "
+           "index's volatility over the last 60 sessions, kept between 0.5x and 2x. At most 25% of the account in "
+           "one sector; one buy per index per day; never more than the cash available, and a buy under 2% of the "
+           "account is skipped.",
+           "5% a buy gives Sharpe 0.81 and 15% gives 0.82 (worst fall -7.4%); a 15% sector cap gives 0.80 and a 50% "
+           "cap 0.81 (worst fall -10.7%). Without the volatility multiplier, 0.74."),
+        _R("Sell at the close of the last trading day on or before 182 days after the buy, whatever the call does. No "
+           "stop loss, no market filter.",
+           "Holding 91 days gives Sharpe 0.75 and 365 days 0.81 (worst fall -9.0%). A 25% stop gives 0.80. Buying only "
+           "when Nifty 50 is below its 200-day average lifts XIRR from 22% to 34% but cuts Sharpe to 0.73, on 25 buys."),
+        _R("Idle cash sits in a liquid fund (6.5% a year assumed) and holdings earn a 1% a year dividend allowance. "
+           "Costs: about 0.07% per buy and 0.06% + Rs 15 per sell.",
+           "About 80% of the account is in cash on average, so this is a small add-on: about 10% a year, under 4 "
+           "points above cash, with a worst fall of -6%."),
+    ]})
 
 # The Rs 1 lakh-per-dip family as the backtest tab runs it (12 variants), for the rules list there.
 LAKH_RULES = [
@@ -163,9 +248,9 @@ LAKH_RULES = [
        "Tests whether HIGH confidence is worth more. HIGH-only earned more per trade (8.5% against 7.0%) but no "
        "better Sharpe."),
     _R("The index closes 1% or more below the previous session's close, on a day inside the window before its last session."),
-    _R("Buy Rs 1 lakh. Variant: one Rs 1 lakh buy for every open call on that index ('separate buckets'), or at "
-       "most one per index per day however many calls are open ('max Rs 1 lakh per sector per day').",
-       "Overlapping calls on one sector multiply buys under 'separate'; the cap tests whether piling in helps. It "
+    _R("Buy Rs 1 lakh. Variant: one Rs 1 lakh buy for every open call on that index ('one buy per call'), or at "
+       "most one per index per day however many calls are open ('one buy per index a day').",
+       "Overlapping calls on one sector multiply buys under 'one buy per call'; the cap tests whether piling in helps. It "
        "doesn't: the cap earned more per rupee (9.6% per trade against 7.0%)."),
     _R("Variant: buy at the dip day's close, the next open or the next close.",
        "The dip day's close is the theoretical best but can't be traded, because the fall is known only at that "
@@ -173,23 +258,23 @@ LAKH_RULES = [
     _R("Sell all of a call's buys at the close of its window's last trading day. No stop, no market filter, no "
        "volatility sizing, no limit on capital.",
        "It measures the calls' raw timing, not portfolio management, so it needs a lot of capital (several crore "
-       "at its peak). Core and Blended are the versions built to trade from a fixed account."),
+       "at its peak). Selective and Scaled are the versions built to trade from a fixed account."),
 ]
 
 # The explorer's Rs 1 lakh-per-dip strategies, live. Same-day-close fills are left out: the signal is known only
 # at that close, so no order could have filled there. Next-day close is the market-on-close equivalent.
 LAKH_CORES = {
-    "all_separate": ("HIGH + MEDIUM calls, separate buckets", ("HIGH CONFIDENCE", "MEDIUM CONFIDENCE"), False),
-    "high_separate": ("HIGH calls only, separate buckets", ("HIGH CONFIDENCE",), False),
-    "all_cap1L": ("HIGH + MEDIUM calls, max Rs 1 lakh per sector per day", ("HIGH CONFIDENCE", "MEDIUM CONFIDENCE"), True),
-    "high_cap1L": ("HIGH calls only, max Rs 1 lakh per sector per day", ("HIGH CONFIDENCE",), True),
+    "all_separate": ("HIGH + MEDIUM calls · one buy per call", ("HIGH CONFIDENCE", "MEDIUM CONFIDENCE"), False),
+    "high_separate": ("HIGH calls · one buy per call", ("HIGH CONFIDENCE",), False),
+    "all_cap1L": ("HIGH + MEDIUM calls · one buy per index a day", ("HIGH CONFIDENCE", "MEDIUM CONFIDENCE"), True),
+    "high_cap1L": ("HIGH calls · one buy per index a day", ("HIGH CONFIDENCE",), True),
 }
 LAKH_FILLS = {"nextopen": "next open", "next": "next close"}
 for _c, (_lab, _confs, _cap) in LAKH_CORES.items():
     for _f, _flab in LAKH_FILLS.items():
         STRATEGIES.append({
             "id": "%s__%s" % (_c, _f), "kind": "lakh", "core": _c, "fill": _f, "confs": _confs, "cap": _cap,
-            "label": "Rs 1 lakh per dip: %s, bought at the %s" % (_lab, _flab),
+            "label": "Flat Rs 1L · %s · buys %s" % (_lab, _flab),
             "rules": [
                 _R("Any bullish %s Cosmic call with a time window, of any length, on any of the 37 NSE indices "
                    "(each from its launch date)." % ("HIGH" if len(_confs) == 1 else "HIGH or MEDIUM"),
@@ -209,18 +294,51 @@ for _c, (_lab, _confs, _cap) in LAKH_CORES.items():
                 _R("Sell all of that call's buys at the close of its window's last trading day. No stop, no market "
                    "filter, no volatility sizing, no limit on capital.",
                    "It measures the calls' raw timing, so it needs a lot of capital: several crore at its peak in the "
-                   "backtest. Some of the 37 indices have no liquid ETF."),
+                   "backtest. 10 of the 37 indices have no ETF at all."),
             ]})
 STRATEGY_IDS = [x["id"] for x in STRATEGIES]
 
-# NSE ETF tracking each index (secondary-source check, Dec 2026: confirm liquidity before trading)
-ETF = {
-    "NIFTY": "NIFTYBEES", "BANKNIFTY": "BANKBEES", "NIFTYJR": "JUNIORBEES", "CNXPSUBANK": "PSUBNKBEES",
-    "NIFTYPVTBANK": "PVTBANIETF", "CNXIT": "ITBEES", "CNXPHARMA": "PHARMABEES", "NIFTY_IND_DEFENCE": "MODEFENCE",
-    "CNXFMCG": "FMCGIETF", "CNXREALTY": "MOREALTY", "CNXMETAL": "METALIETF", "CNXAUTO": "AUTOBEES",
-    "NIFTY_HEALTHCARE": "HEALTHIETF", "CNXFINANCE": "FINIETF", "NIFTY_FINSEREXBNK": "BFSI",
-    "NIFTY_OIL_AND_GAS": "OILIETF", "CNX500": "MONIFTY500",
+# NSE ETFs tracking each index, rechecked 2026-12-13 against NSE's full list of 368 ETFs (every fund house: Nippon,
+# ICICI Pru, HDFC, SBI, UTI, Motilal, Zerodha, Groww, Mirae, Kotak, DSP, Axis, Aditya Birla, Edelweiss, ...). An ETF is
+# kept only if its 1-year return matched the index. Numbers are the median Rs crore traded a day over Jun-Dec 2026
+# (tvDatafeed volume x close); most-traded first, alternates listed only if at least Rs 0.5 cr a day. Under Rs 0.5 cr
+# the ETF is "thin": usable in small sizes with a limit order near its iNAV. No ETF tracks Media, Consumer Durables,
+# Rural, Housing, Core Housing, Microcap 250, Fin Services 25/50, MidSmall IT & Telecom, MidSmall Fin Services or
+# Non-Cyclical Consumer. Note FINIETF is Fin Services ex-Bank and BFSI is Fin Services (shown swapped before 13 Dec).
+ETF_CHECKED = "2026-12-13"
+ETF_THIN_CR = 0.5
+ETFS = {
+    "NIFTY": [("NIFTYBEES", "Nippon", 183.3)],
+    "BANKNIFTY": [("BANKBEES", "Nippon", 43.3)],
+    "NIFTYJR": [("JUNIORBEES", "Nippon", 26.1)],
+    "CNXIT": [("ITBEES", "Nippon", 43.4), ("ITIETF", "ICICI Pru", 2.75), ("IT", "Kotak", 1.69),
+              ("ITETF", "Mirae", 1.52), ("HDFCNIFIT", "HDFC", 0.65)],
+    "CNXPSUBANK": [("PSUBNKBEES", "Nippon", 17.6), ("PSUBANK", "Kotak", 2.10), ("PSUBNKIETF", "ICICI Pru", 1.10)],
+    "NIFTY_IND_DEFENCE": [("MODEFENCE", "Motilal Oswal", 13.4), ("GROWWDEFNC", "Groww", 2.25)],
+    "CNXPHARMA": [("PHARMABEES", "Nippon", 12.4)],
+    "NIFTYPVTBANK": [("PVTBANIETF", "ICICI Pru", 8.59), ("HDFCPVTBAN", "HDFC", 0.53)],
+    "CNXMETAL": [("METALIETF", "ICICI Pru", 8.29), ("METAL", "Mirae", 2.71)],
+    "CNXFMCG": [("FMCGIETF", "ICICI Pru", 6.94)],
+    "CNXREALTY": [("MOREALTY", "Motilal Oswal", 5.37)],
+    "CNXAUTO": [("AUTOBEES", "Nippon", 5.36), ("AUTOIETF", "ICICI Pru", 1.70)],
+    "CNXMIDCAP": [("MOM100", "Motilal Oswal", 2.07)],
+    "NIFTY_HEALTHCARE": [("HEALTHIETF", "ICICI Pru", 1.89), ("HEALTHY", "Aditya Birla", 0.56)],
+    "CNXSMALLCAP": [("SML100CASE", "Zerodha", 1.63)],
+    "NIFTY_OIL_AND_GAS": [("OILIETF", "ICICI Pru", 1.45)],
+    "CNX500": [("MONIFTY500", "Motilal Oswal", 1.30)],
+    "CNXINFRA": [("INFRAIETF", "ICICI Pru", 1.08), ("INFRABEES", "Nippon", 0.90)],
+    "CNXCONSUMPTION": [("CONSUMBEES", "Nippon", 1.04)],
+    "CNXENERGY": [("ENERGY", "Mirae", 1.03)],
+    "NIFTY_FINSEREXBNK": [("FINIETF", "ICICI Pru", 1.03)],
+    "NIFTY_EV": [("GROWWEV", "Groww", 0.82), ("EVINDIA", "Mirae", 0.66)],
+    "CNXFINANCE": [("BFSI", "Mirae", 0.72)],
+    # thin
+    "CNXCOMMODITIES": [("COMMOIETF", "ICICI Pru", 0.48)],
+    "NIFTY_IND_TOURISM": [("MOTOUR", "Motilal Oswal", 0.20)],
+    "CNXPSE": [("ABSLPSE", "Aditya Birla", 0.12)],
+    "CNXSERVICE": [("MOSERVICE", "Motilal Oswal", 0.02)],
 }
+ETF = {k: v[0][0] for k, v in ETFS.items()}
 
 
 def live_dir():
@@ -289,6 +407,7 @@ def weekly_curves(series, exposure, data):
 
 def strategy_report(data, market, spec, draws, log):
     cfg = spec["cfg"]
+    start = cfg.get("entry") == "call_start"
     cal, names, C = data["cal"], data["names"], data["C"]
     T, t0 = len(cal), data["first_t"]
     out = L.simulate(data, cfg, record=True)
@@ -299,9 +418,10 @@ def strategy_report(data, market, spec, draws, log):
     bh = {"nifty50": L.buy_and_hold(data, "NIFTY"), "nifty500": L.buy_and_hold(data, "CNX500")}
     bench = {k: L.metrics(v, data) for k, v in bh.items()}
 
-    # forward period: sessions after the freeze day
-    f_t = int(cal.searchsorted(pd.Timestamp(FROZEN_ON), side="right"))
-    fwd = {"from": FROZEN_ON, "sessions": int(max(0, T - f_t))}
+    # forward period: sessions after the freeze day (each strategy's own; later additions froze later)
+    frozen = spec.get("frozen_on", FROZEN_ON)
+    f_t = int(cal.searchsorted(pd.Timestamp(frozen), side="right"))
+    fwd = {"from": frozen, "sessions": int(max(0, T - f_t))}
     if T - f_t >= 1:
         fwd["return"] = float(eq[-1] / eq[f_t - 1] - 1)
         fwd["nifty50"] = float(bh["nifty50"][-1] / bh["nifty50"][f_t - 1] - 1)
@@ -332,13 +452,18 @@ def strategy_report(data, market, spec, draws, log):
             "entry": float(tr["px"]), "window_end": b["window_end"],
             "window_days": int(tr["wlen"]), "driver": b.get("driver"), "target": b.get("target"),
             "confidence": (b.get("confidence") or "").replace(" CONFIDENCE", ""),
-            "forward": _d(cal[tr["fill_t"]]) > FROZEN_ON,
+            "forward": _d(cal[tr["fill_t"]]) > frozen,
         }
+        if cfg.get("sizing") == "hybrid":
+            invested = float(out["exposure_series"][tr["fill_t"] - 1])
+            rec.update(invested_before=invested, base_pct=L.base_fraction(cfg, invested))
+        if start:   # sold at the last close on or before this date
+            rec["sell_by"] = _d(cal[tr["fill_t"]] + pd.Timedelta(days=cfg["hold"]))
         if tr["proceeds"] is not None:
             rec["exit_day"] = _d(cal[int(tr["exit_t"])])
             rec["ret"] = float(tr["proceeds"] / (tr["amt"] * (1 + buy_cost)) - 1)
             rec["exit_reason"] = "stop" if (skey and bool(row[skey]) and int(tr["exit_t"]) == int(row["exit_s%d" % int(-stop * 100)])) \
-                else "window end"
+                else "%d days held" % cfg["hold"] if start else "window end"
             rec["hold_days"] = int((cal[int(tr["exit_t"])] - cal[tr["fill_t"]]).days)
         else:
             units = tr["amt"] / tr["px"]
@@ -362,12 +487,15 @@ def strategy_report(data, market, spec, draws, log):
         "indices": sorted({t["index"] for t in trades}),
     }
 
-    # same filters, no Cosmic calls: best of the fixed holds (generous to the comparison)
+    # same filters, no Cosmic calls: best of the fixed holds (generous to the comparison). A call-start strategy has no
+    # dip rule of its own, so its version buys every 1.5%+ dip in the same sectors with the same sizing.
     nocosmic = []
     for h in L.NOCOSMIC_HOLDS:
         c2 = dict(cfg, hold=h, nocosmic=True)
-        for key in ("min_wlen", "conf", "short_w", "short_min"):
+        for key in ("min_wlen", "conf", "short_w", "short_min", "entry"):
             c2.pop(key, None)
+        if start:
+            c2["dip"] = -0.015
         o2 = L.simulate(data, c2, events=data["nocosmic"])
         m2 = L.metrics(o2["equity"], data)
         nocosmic.append({"hold": h, "buys": o2["n_buys"], "sharpe": m2["sharpe"], "cagr": m2["cagr"], "max_dd": m2["max_dd"]})
@@ -378,7 +506,8 @@ def strategy_report(data, market, spec, draws, log):
         rng = np.random.default_rng(23)
         sh = []
         for d in range(draws):
-            o = L.simulate(data, cfg, events=L.placebo_events(data, market, rng, cfg))
+            ev = L.callstart_events(data, holds=(cfg["hold"],), rng=rng) if start else L.placebo_events(data, market, rng, cfg)
+            o = L.simulate(data, cfg, events=ev)
             mm = L.metrics(o["equity"], data)
             sh.append(mm["sharpe"] if mm else 0.0)
             if (d + 1) % 25 == 0:
@@ -398,8 +527,81 @@ def strategy_report(data, market, spec, draws, log):
         "curves": weekly_curves(series, out["exposure_series"], data),
         "trades": trades, "open_positions": opened,
         "nocosmic": nocosmic, "placebo": placebo,
-        "signal": next_signal(data, spec, out, opened),
+        "signal": next_signal_callstart(data, spec, out, opened) if start else next_signal(data, spec, out, opened),
     }
+
+
+def next_signal_callstart(data, spec, out, opened):
+    """Call-start rules for the next session: buy each sector whose qualifying call has its first day at the last close
+    (the backtest's fill is the next open); sell lots whose hold ends before the session after next."""
+    cfg = spec["cfg"]
+    cal, names, C, F = data["cal"], data["names"], data["C"], data["feats"]
+    T = len(cal)
+    t = T - 1
+    last = cal[t]
+    nxt = _next_weekday(last)
+    nifty = names.index("NIFTY")
+    nifty_below = not (bool(F["above200"][t, nifty]) and bool(F["has200"][t, nifty]))
+    equity = out["equity"][t] * L.CAPITAL
+    held_w = out["units"] * np.nan_to_num(C[t]) / equity
+    cash_w = out["cash"] / equity
+    gross_w = float(held_w.sum())
+    b_rate = ds.cost_model(L.HS)[0](1.0)
+    frac = cfg["frac"]
+    sell_by = {}
+    for p in opened:
+        sell_by.setdefault(p["index"], []).append(p["sell_by"])
+    rows, actions = [], []
+    for k in sorted(cfg["universe"]):   # column order, as the backtest processes same-day buys
+        i = names.index(k)
+        ret = float(C[t, i] / C[t - 1, i] - 1) if np.isfinite(C[t - 1, i]) and C[t - 1, i] else None
+        calls = []
+        for b in data["buckets"]:
+            if b["index"] != k or (cfg.get("conf") == "high" and b["confidence"] != "HIGH CONFIDENCE"):
+                continue
+            eff = max(pd.Timestamp(b["window_start"]), pd.Timestamp(b["signal_day"]))
+            end = pd.Timestamp(b["window_end"])
+            wlen = (end - eff).days
+            ts = int(cal.searchsorted(max(eff, L.START)))
+            if wlen < cfg.get("min_wlen", 0) or ts > t or end < last:   # not started yet, or over
+                continue
+            calls.append({"start": _d(cal[ts]), "end": b["window_end"], "days": wlen, "driver": b.get("driver"),
+                          "target": b.get("target"), "new": ts == t,
+                          "confidence": (b.get("confidence") or "").replace(" CONFIDENCE", "")})
+        calls.sort(key=lambda w: (w["new"], w["start"], w["days"]), reverse=True)
+        vol = F["vol60"][t, i]
+        row = {"index": k, "etf": ETF.get(k, ""), "close": float(C[t, i]), "ret": ret, "window": calls[0] if calls else None,
+               "windows": len(calls), "vol60": None if not np.isfinite(vol) else float(vol), "held": float(held_w[i]),
+               "sell_by": min(sell_by[k]) if k in sell_by else None, "action": None}
+        new = [w for w in calls if w["new"]]
+        if new:
+            w = new[0]
+            mult = float(np.clip(0.20 / max(0.2 if not np.isfinite(vol) else vol, 0.05), 0.5, 2.0)) if cfg.get("voltarget") else 1.0
+            want = frac * mult
+            limits = {"sector cap": cfg.get("sec_cap", 0.25) - held_w[i], "account cap": cfg.get("gross_cap", 1.0) - gross_w,
+                      "cash": cash_w / (1 + b_rate)}
+            amt = min(want, *limits.values())
+            if amt >= 0.2 * frac:
+                row["action"] = {"type": "BUY", "size_pct": float(amt), "when": "next open", "mult": mult}
+                actions.append({"type": "BUY", "index": k, "etf": ETF.get(k, ""), "size_pct": float(amt), "mult": mult,
+                                "call_days": w["days"], "driver": w["driver"], "target": w["target"],
+                                "confidence": w["confidence"], "window_end": w["end"],
+                                "sell_by": _d(nxt + pd.Timedelta(days=cfg["hold"]))})
+                held_w[i] += amt
+                gross_w += amt
+                cash_w -= amt * (1 + b_rate)
+            else:
+                name = min(limits, key=limits.get)
+                row["action"] = {"type": "SKIP", "why": "a new %d-day call started, but the %s leaves room for only %.1f%% "
+                                 "(minimum buy %.0f%%)" % (w["days"], name, max(limits[name], 0) * 100, 0.2 * frac * 100)}
+        rows.append(row)
+    after = _next_weekday(nxt)
+    for p in opened:   # sold at the close of the last session on or before sell_by
+        if pd.Timestamp(p["sell_by"]) < after:
+            actions.append({"type": "SELL", "index": p["index"], "etf": p["etf"], "why": "%d days held" % cfg["hold"],
+                            "when": "at the close on %s" % _d(nxt), "weight": p["weight"]})
+    return {"as_of": _d(last), "next_session": _d(nxt), "nifty_below_200dma": nifty_below,
+            "invested": float(held_w.sum()), "cash": float(cash_w), "actions": actions, "rows": rows}
 
 
 def next_signal(data, spec, out, opened):
@@ -417,9 +619,14 @@ def next_signal(data, spec, out, opened):
     cash_w = out["cash"] / equity
     gross_w = float(held_w.sum())
     b_rate = ds.cost_model(L.HS)[0](1.0)
-    frac, dip = cfg.get("frac", 0.05), cfg.get("dip", -0.01)
+    # Capture closing weights before reserving cash for any orders at the next open.
+    close_invested, close_cash = gross_w, cash_w
+    frac, dip = L.base_fraction(cfg, close_invested), cfg.get("dip", -0.01)
+    min_buy = 0.2 * frac
     rows, actions = [], []
-    for k in sorted(L.ETF17):  # column order, as the backtest processes same-day buys
+    # column order, as the backtest processes same-day buys
+    keys = sorted(L.ETF17) if cfg.get("universe") == "etf17" else [k for k in names if k in dip_prices.TV_INDICES]
+    for k in keys:
         i = names.index(k)
         ret = float(C[t, i] / C[t - 1, i] - 1) if np.isfinite(C[t - 1, i]) and C[t - 1, i] else None
         wins = []
@@ -438,7 +645,10 @@ def next_signal(data, spec, out, opened):
                 continue
             wins.append({"end": b["window_end"], "days": wlen, "driver": b.get("driver"), "target": b.get("target"),
                          "confidence": (b.get("confidence") or "").replace(" CONFIDENCE", ""), "long": is_long})
-        wins.sort(key=lambda w: (w["long"], w["end"]), reverse=True)   # a long call wins, as in the backtest
+        if cfg.get("longest_wins"):   # the longest window takes the buy and decides its sale, as in the backtest
+            wins.sort(key=lambda w: (w["long"], w["days"]), reverse=True)
+        else:
+            wins.sort(key=lambda w: (w["long"], w["end"]), reverse=True)   # a long call wins, as in the backtest
         mom = F["mom_rel"][t, i]
         lagging = bool(np.isfinite(mom) and mom < 0) if cfg.get("mom") == "neg" else True
         regime_ok = nifty_below if cfg.get("regime") == "nifty_down" else True
@@ -458,18 +668,25 @@ def next_signal(data, spec, out, opened):
             if cfg.get("voltarget"):
                 v = 0.2 if not np.isfinite(vol) else vol
                 mult *= float(np.clip(0.20 / max(v, 0.05), 0.5, 2.0))
-            amt = frac * mult
-            amt = min(amt, cfg.get("sec_cap", 0.25) - held_w[i], cfg.get("gross_cap", 1.0) - gross_w, cash_w / (1 + b_rate))
-            if amt >= 0.2 * frac:
+            want = frac * mult
+            limits = {"sector cap": cfg.get("sec_cap", 0.25) - held_w[i], "account cap": cfg.get("gross_cap", 1.0) - gross_w,
+                      "cash": cash_w / (1 + b_rate)}
+            amt = min(want, *limits.values())
+            if amt >= min_buy:
                 row["action"] = {"type": "BUY", "size_pct": float(amt), "when": "next open", "full_size": core,
-                                 "short_call": short_call}
+                                 "short_call": short_call, "mult": mult}
                 actions.append({"type": "BUY", "index": k, "etf": ETF.get(k, ""), "size_pct": float(amt),
-                                "dip": ret, "full_size": core, "short_call": short_call})
+                                "dip": ret, "full_size": core, "short_call": short_call, "mult": mult})
                 held_w[i] += amt
                 gross_w += amt
                 cash_w -= amt * (1 + b_rate)
             else:
-                row["action"] = {"type": "SKIP", "why": "sector or account limit reached"}
+                if want < min_buy:
+                    why = "size %.2f%% is under the %.2f%% minimum buy" % (want * 100, min_buy * 100)
+                else:
+                    name = min(limits, key=limits.get)
+                    why = "%s leaves room for only %.2f%% (minimum buy %.2f%%)" % (name, max(limits[name], 0) * 100, min_buy * 100)
+                row["action"] = {"type": "SKIP", "why": why}
         rows.append(row)
     for p in opened:  # exits due at the next session
         i = names.index(p["index"])
@@ -479,8 +696,11 @@ def next_signal(data, spec, out, opened):
         elif pd.Timestamp(p["window_end"]) < _next_weekday(nxt):   # the next session is the window's last
             actions.append({"type": "SELL", "index": p["index"], "etf": p["etf"], "why": "window ends",
                             "when": "at the close on %s" % _d(nxt), "weight": p["weight"]})
-    return {"as_of": _d(last), "next_session": _d(nxt), "nifty_below_200dma": nifty_below,
-            "invested": float(held_w.sum()), "cash": float(cash_w), "actions": actions, "rows": rows}
+    signal = {"as_of": _d(last), "next_session": _d(nxt), "nifty_below_200dma": nifty_below,
+              "invested": float(held_w.sum()), "cash": float(cash_w), "actions": actions, "rows": rows}
+    if cfg.get("sizing") == "hybrid":
+        signal.update(invested=close_invested, cash=close_cash, base_pct=frac, min_buy_pct=min_buy)
+    return signal
 
 
 def lakh_report(spec, buckets, market):
@@ -608,7 +828,9 @@ def append_signal_log(res):
     with open(path, "a", encoding="utf-8") as f:
         for s in res["strategies"]:
             sig = s["signal"]
-            if (s["id"], sig["as_of"]) in seen or sig["as_of"] <= FROZEN_ON:
+            frozen = (s.get("forward") or {}).get("from") or FROZEN_ON
+            # the freeze day's close gives the first forward session's orders, so it is logged
+            if (s["id"], sig["as_of"]) in seen or sig["as_of"] < frozen:
                 continue
             f.write(json.dumps(_clean({"strategy": s["id"], "as_of": sig["as_of"], "logged_at": time.time(),
                                        "trigger": res.get("trigger"), "active": s["id"] == active,
@@ -626,10 +848,14 @@ def read_signal_log(limit=3000):
 
 def fresh_prices(log):
     """Re-download the traded indices now (the scheduled run must see today's close even if the cache is from
-    this morning). Falls back to the usual 18-hour rule if TradingView fails; a failed index keeps its cache."""
+    this morning). Falls back to the usual 18-hour rule if TradingView fails; a failed index keeps its cache.
+    Balanced trades all 37 indices, so all of them are re-downloaded while it is listed."""
+    every = any(s["kind"] == "account" and s["cfg"].get("universe") is None for s in STRATEGIES)
+    lists = [s["cfg"]["universe"] for s in STRATEGIES if s["kind"] == "account" and isinstance(s["cfg"].get("universe"), list)]
+    tickers = list(dip_prices.TV_INDICES) if every else sorted(set(L.ETF17).union(*lists))
     try:
-        got = dip_prices.fetch_all(refresh=True, log=log, tickers=L.ETF17)
-        log("re-downloaded %d of %d traded indices" % (len(got), len(L.ETF17)))
+        got = dip_prices.fetch_all(refresh=True, log=log, tickers=tickers)
+        log("re-downloaded %d of %d traded indices" % (len(got), len(tickers)))
     except Exception as e:
         log("fresh price download failed, using the cache: %s" % e)
     refresh_prices(log)
@@ -669,6 +895,8 @@ def execute(draws=200, workers=None, log=print, fresh=False, trigger="manual"):
             "lakh_rules": LAKH_RULES,
             "engine_replay": os.path.basename(ds.replay_file()), "capital": L.CAPITAL, "cash_rate": L.CASH_RATE,
             "div_yield": L.DIV_YIELD, "draws": draws, "trigger": trigger, "strategies": reports,
+            "etf_checked": ETF_CHECKED, "etf_thin_cr": ETF_THIN_CR,
+            "etfs": {k: [{"symbol": s, "amc": a, "cr": c} for s, a, c in v] for k, v in ETFS.items()},
         })
         write_json(os.path.join(d, "latest.json"), res)
         append_signal_log(res)

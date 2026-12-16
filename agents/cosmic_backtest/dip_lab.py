@@ -49,7 +49,10 @@ CAPITAL = 1e7                        # Rs 1 crore account by default
 STOPS = (None, -0.15, -0.25)
 NOCOSMIC_HOLDS = (30, 91, 182, 365, 548)
 
-# Index symbols with a liquid NSE ETF (Dec 2026 check). The frozen strategy trades only these.
+# The 17 index symbols judged on 2026-12-05 to have a liquid NSE ETF; the frozen Selective/Scaled strategies trade only
+# these. A full recheck on 2026-12-13 (dip_live.ETFS) found 6 more with liquid ETFs (CNXINFRA, CNXMIDCAP, CNXSMALLCAP,
+# CNXCONSUMPTION, CNXENERGY, NIFTY_EV) and 4 with thin ones. Adding the 6 lowers all three frozen strategies' Sharpe
+# (core 0.90 -> 0.78, blended 0.875 -> 0.71, wide 0.86 -> 0.69), almost all via CNXINFRA. The list stays as frozen.
 ETF17 = ["NIFTY", "BANKNIFTY", "NIFTYJR", "CNXPSUBANK", "NIFTYPVTBANK", "CNXIT", "CNXPHARMA", "NIFTY_IND_DEFENCE",
          "CNXFMCG", "CNXREALTY", "CNXMETAL", "CNXAUTO", "NIFTY_HEALTHCARE", "CNXFINANCE", "NIFTY_FINSEREXBNK",
          "NIFTY_OIL_AND_GAS", "CNX500"]
@@ -66,21 +69,45 @@ FINAL_STRATEGY = {"conf": "all", "min_wlen": 201, "one_per_day": True, "dip": -0
                   "mom": "neg", "stop": -0.25, "frac": 0.05, "sec_cap": 0.25, "voltarget": True, "amp": "none",
                   "universe": "etf17"}
 
-# Blended version (2026-12-05), for more trades and less idle cash: buys every dip of 1.5%+ inside a long window,
-# sized in proportion to the drop (2% of equity for a 3% fall, up to 3x, vol-scaled). Dips that pass the
-# core's regime and momentum filters buy full size; the rest buy a quarter. Up to 50% per sector. Full period:
-# CAGR 16.2%, Sharpe 0.875, max DD -18.5%, 33% invested on average, 1,048 buys; random timing 98th percentile.
+# Scaled and Scaled + 6-month calls switched to Hybrid on 2026-12-14. The original 2% reference
+# is multiplied by 0.75–1.5 at the previous close, before dip depth, tier and volatility.
 BLENDED_STRATEGY = {"conf": "all", "min_wlen": 201, "one_per_day": True, "dip": -0.015, "regime": "nifty_down",
-                    "mom": "neg", "stop": -0.25, "frac": 0.02, "prop": 1, "prop_ref": -0.03, "prop_cap": 3.0,
+                    "mom": "neg", "stop": -0.25, "frac": 0.02, "sizing": "hybrid", "prop": 1, "prop_ref": -0.03, "prop_cap": 3.0,
                     "tier_w": 0.25, "sec_cap": 0.5, "voltarget": True, "amp": "none", "universe": "etf17"}
 
-# Blended plus shorter calls (2026-12-05, at the user's request, to spread across more indices): calls with windows
-# of 32-200 days (the engine's 6-month "sustained" calls and some Mars calls; 1-month tactical and Moon calls stay
-# out) also buy, at half the size a long call would. Tested 3/28/32/60/100/150-day minimums x quarter/half/full
-# size: 3 and 28 days equal no minimum, 32-150 are nearly identical, and none beat Blended. Applied to all 17 ETF
-# indices, since picking "the indices without long calls" would use hindsight. Full period: Sharpe 0.863, CAGR 16.4%,
-# max DD -23.9%, 33.6% invested, 1,151 buys on 11 indices; random timing 99th percentile (200 draws).
+# The 32–200 day calls still buy at half size on the same 17 eligible indices.
 WIDE_STRATEGY = dict(BLENDED_STRATEGY, short_min=32, short_w=0.5)
+
+# "Balanced, 1.5% trigger, ticket grows" (2026-12-13, at the user's request): the Flat Rs 1 lakh 'Balanced' rule with
+# each buy a fixed share of the account instead of a fixed Rs 1 lakh. Buys 1.5%+ dips at 1x, growing in proportion to
+# 6x at a 9% fall; one buy per index a day, the longest call taking it; no market/sector filter, no volatility sizing,
+# no stop, no sector cap (cash is the only limit), all 37 indices. frac 0.21175% = Rs 1 lakh / Rs 4.72 cr, the most the
+# 400-day fixed-ticket rule ever had invested, so the size uses hindsight. Picked as the best of many Flat sizing rules
+# on 2008-2026 with 400+ day calls (Sharpe 0.69, CAGR 12.97%, max DD -16.6%, 1,568 buys on 5 indices).
+# 2026-12-14, at the user's request, the minimum window moved from 400 to 365 days to bring in the engine's 1-year
+# Jupiter calls on Bank Nifty and Fin Services; re-frozen that day. Full period: Sharpe 0.746, CAGR 14.48%, max DD
+# -18.5%, 33.7% invested, 2,329 buys on 7 indices. Knife-edge: the Jupiter calls are mostly exactly 365 days, so 366
+# gives Sharpe 0.68; and the one shorter Jupiter call on banks (337 days, Jan-Dec 2008) is what sinks a 201-day cut-off.
+BALANCED15_GROW_STRATEGY = {"conf": "all", "min_wlen": 365, "one_per_day": True, "longest_wins": True, "dip": -0.015,
+                            "regime": "none", "mom": "none", "stop": None, "frac": 0.0021175, "prop": 1,
+                            "prop_ref": -0.015, "prop_cap": 6.0, "sec_cap": 1.0, "gross_cap": 1.0, "voltarget": False,
+                            "amp": "none", "universe": None}
+
+# "Other sectors: buy when a 6-month call starts" (2026-12-14, at the user's request): a strategy for the sectors the
+# strategies above never trade, because the engine gives them no calls of 201+ days. No dip needed: buy the sector at the
+# next open after a bullish HIGH/MEDIUM call of 32+ days starts (in practice the engine's ~182-day calls, plus Mars calls
+# on Defence), 10% of equity scaled by 20%/60-day vol (0.5x-2x), at most 25% per sector, one buy per index a day; sell
+# at the close of the last session on or before 182 days after the buy; no stop, no market filter. Universe: Auto, FMCG,
+# Realty, Energy, Oil & Gas and Defence (the user's list of missing sectors that have a liquid ETF; Chemicals and Railways
+# have no index, Tourism and Commodities thin ETFs, Housing none). Picked from ~35,000 setups on 2008-2026 (34k dip-buy
+# setups, which were weaker, and 1,152 call-start ones). Full period: Sharpe 0.86, CAGR 10.3%, max DD -5.9%, XIRR 22%,
+# 19% invested, 74 buys; each half 0.61 / 1.05; random timing (each sector's call starts shifted) beats 200 of 200 draws;
+# deflated Sharpe 0.85; daily correlation 0.33 with WIDE. Without Defence (trades from 2022 only) Sharpe 0.65.
+OTHER6 = ["CNXAUTO", "CNXENERGY", "CNXFMCG", "CNXREALTY", "NIFTY_IND_DEFENCE", "NIFTY_OIL_AND_GAS"]
+CALLSTART_STRATEGY = {"entry": "call_start", "hold": 182, "conf": "all", "min_wlen": 32, "one_per_day": True,
+                      "longest_wins": True, "dip": 0.0, "regime": "none", "mom": "none", "stop": None, "frac": 0.10,
+                      "prop": 0, "sec_cap": 0.25, "gross_cap": 1.0, "voltarget": True, "amp": "none",
+                      "universe": OTHER6}
 
 
 def lab_dir():
@@ -276,8 +303,12 @@ def select(E, cfg):
     S = E[m]
     if cfg.get("one_per_day", True):
         # one buy per index per day; a long call wins over a short one, then one that passes the filters
-        S = S.sort_values(["fill", "col", "_long", "_core", "bucket"], ascending=[True, True, False, False, True]) \
-             .drop_duplicates(["col", "fill"], keep="first")
+        if cfg.get("longest_wins"):   # then the call with the longest window (Balanced); off for the 2026-12-05 strategies
+            S = S.sort_values(["fill", "col", "_long", "_core", "wlen", "bucket"],
+                              ascending=[True, True, False, False, False, True]).drop_duplicates(["col", "fill"], keep="first")
+        else:
+            S = S.sort_values(["fill", "col", "_long", "_core", "bucket"], ascending=[True, True, False, False, True]) \
+                 .drop_duplicates(["col", "fill"], keep="first")
     mult = np.where(S["_core"].values, 1.0, float(tier_w))
     if short_w:
         mult *= np.where(S["_long"].values, 1.0, float(short_w))
@@ -298,11 +329,21 @@ def select(E, cfg):
     return S, mult
 
 
+def base_fraction(cfg, invested):
+    """Base ticket as a share of equity for all orders following the same close."""
+    frac = cfg.get("frac", 0.05)
+    if cfg.get("sizing") == "hybrid":
+        progress = min(1.0, max(0.0, (invested - 0.20) / 0.20))
+        return frac * (0.75 + 0.75 * progress)
+    return frac
+
+
 def simulate(data, cfg, end_t=None, events=None, record=False):
     """Daily account value as a multiple of starting capital (1.0 at START). Returns dict of series/arrays."""
-    E = data["events"] if events is None else events
-    if cfg.get("universe") == "etf17":
-        cfg = dict(cfg, universe=[data["names"].index(x) for x in ETF17])
+    E = events_for(data, cfg) if events is None else events
+    uni = ETF17 if cfg.get("universe") == "etf17" else cfg.get("universe")
+    if uni is not None and len(uni) and isinstance(uni[0], str):   # index names -> columns
+        cfg = dict(cfg, universe=[data["names"].index(x) for x in uni])
     S, mult = select(E, cfg)
     C, O = data["C"], data["O"]
     T = len(data["cal"]) if end_t is None else end_t
@@ -314,7 +355,6 @@ def simulate(data, cfg, end_t=None, events=None, record=False):
         key = int(-stop * 100)
         ex_t, ex_open = S["exit_s%d" % key].values, S["exitopen_s%d" % key].values
     still_open = S["is_open"].values.astype(bool) & (ex_t == S["exit"].values)  # window not over at last day
-    f_frac = cfg.get("frac", 0.05)
     sec_cap = cfg.get("sec_cap", 0.25)
     gross_cap = cfg.get("gross_cap", 1.0)
     buy_cost, sell_cost = ds.cost_model(HS)
@@ -350,6 +390,8 @@ def simulate(data, cfg, end_t=None, events=None, record=False):
                 trades[n]["exit_t"], trades[n]["proceeds"] = t, g - sell_cost(g)
         # buys at the open, sized on the previous close
         if t in buys_by_t:
+            # Neither opening stops nor earlier orders in this batch change the sizing input.
+            f_frac = base_fraction(cfg, expo[t - 1])
             equity = cash + float(units @ prev_close)
             for n in buys_by_t[t]:
                 c = cols[n]
@@ -453,6 +495,64 @@ def placebo_events(data, market, rng, cfg):
     if uni is not None:
         E = E[E["col"].isin(uni)]
     return _add_event_features(E.reset_index(drop=True), data)
+
+
+def callstart_events(data, holds=(182,), rng=None, min_wl=3):
+    """
+    Call-start events (CALLSTART_STRATEGY): one per call (bucket) and hold, no dip needed. The call is known at 08:00 IST
+    on its first day; the buy fills at the next session's open, and is sold at the close of the last session on or before
+    `hold` calendar days after the fill. `dip` is 0 and `wlen` is the call's window length, so select() filters as usual.
+    rng: random-timing control - each index's call starts move by one random circular offset over its tradable span
+    (counts, lengths and the sector mix kept).
+    """
+    names, cal, O = data["names"], data["cal"], data["O"]
+    T = len(cal)
+    col = {k: i for i, k in enumerate(names)}
+    lo_of, off = {}, {}
+    for i in range(O.shape[1]):
+        fin = np.nonzero(np.isfinite(O[:, i]))[0]
+        lo_of[i] = max(int(fin[0]), data["first_t"]) if len(fin) else T
+        if rng is not None:
+            off[i] = int(rng.integers(1, max(T - 1 - lo_of[i], 2)))
+    after_last = data["last_day"] + pd.Timedelta(days=1)   # the next weekday after the data (as prepare's is_open)
+    while after_last.weekday() >= 5:
+        after_last += pd.Timedelta(days=1)
+    rows = []
+    for b in data["buckets"]:
+        k = b["index"]
+        if k not in col:
+            continue
+        i = col[k]
+        st0 = max(pd.Timestamp(b["window_start"]), pd.Timestamp(b["signal_day"]))
+        wl = (pd.Timestamp(b["window_end"]) - st0).days
+        if wl < min_wl:
+            continue
+        t = int(cal.searchsorted(max(st0, START)))
+        if rng is not None:
+            lo = lo_of[i]
+            if t < lo:
+                continue
+            t = lo + (t - lo + off[i]) % (T - 1 - lo)
+        if t + 1 >= T or not np.isfinite(O[t + 1, i]):
+            continue
+        for hold in holds:
+            end = cal[t + 1] + pd.Timedelta(days=hold)
+            e, op = (T - 1, 1) if end >= after_last else (int(cal.searchsorted(end, side="right")) - 1, 0)
+            if e <= t + 1:
+                continue
+            rows.append((b["id"], i, t, t + 1, 0.0, e, op, wl, 1 if b["confidence"] == "HIGH CONFIDENCE" else 0, hold))
+    E = pd.DataFrame(rows, columns=["bucket", "col", "t", "fill", "dip", "exit", "is_open", "wlen", "high", "hold"])
+    return _add_event_features(E, data)
+
+
+def events_for(data, cfg):
+    """The events a strategy buys from: dips inside call windows, or call starts (cached per data)."""
+    if cfg.get("entry") != "call_start":
+        return data["events"]
+    key = ("_callstart", cfg["hold"])
+    if key not in data:
+        data[key] = callstart_events(data, holds=(cfg["hold"],))
+    return data[key]
 
 
 # ---------------------------------------------------------------------------

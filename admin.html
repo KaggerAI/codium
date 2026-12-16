@@ -1038,7 +1038,7 @@
                 </p>
                 <div class="flex flex-wrap items-center gap-3 mb-2">
                     <span class="text-sm text-slate-400">Strategy</span>
-                    <div class="dip-seg" id="dx-seg"><button data-v="lakh" class="on">₹1 lakh per dip (12 variants)</button><button data-v="core">Core (frozen)</button><button data-v="blended">Blended (sized by the drop)</button><button data-v="wide">Blended + shorter calls</button></div>
+                    <div class="dip-seg" id="dx-seg"><button data-v="lakh" class="on">Flat ₹1L per dip (12 variants)</button><button data-v="core">Selective</button><button data-v="blended">Scaled</button><button data-v="wide">Scaled + 6-month calls</button><button data-v="balanced15">Balanced 1.5%, ticket grows</button><button data-v="callstart6">Other sectors, call start</button></div>
                 </div>
                 <p id="dx-intro" class="text-sm text-slate-300 mb-5"></p>
                 <div id="dx-lakh">
@@ -1087,7 +1087,7 @@
                     </table>
                 </div>
                 </div>
-                <!-- Account strategies (Core, Blended): backtest view, data from agents/cosmic_backtest/dip_live.py -->
+                <!-- Account strategies (Selective, Scaled, Scaled + 6-month calls): backtest view, data from agents/cosmic_backtest/dip_live.py -->
                 <div id="dx-acct" class="hidden">
                     <div class="flex flex-wrap items-start justify-between gap-3 mb-2">
                         <p id="st-desc" class="text-sm text-slate-300 max-w-4xl"></p>
@@ -1099,8 +1099,9 @@
                             </button>
                         </div>
                     </div>
-                    <p class="text-xs text-slate-500 mb-4">A fixed ₹1 crore account: idle cash earns 6.5% in a liquid fund, buys fill at the next open, only the 17 indices with a liquid ETF are traded.
-                        Rules frozen on 5 Dec 2026. Updates itself at 6:30 PM IST every weekday, together with the live tab (about a minute).</p>
+                    <p class="text-xs text-slate-500 mb-4">A fixed ₹1 crore account: idle cash earns 6.5% in a liquid fund, buys fill at the next open. Selective and both Scaled strategies trade only the 17 indices picked on 5 Dec as having a liquid ETF
+                        (a 13 Dec recheck found 6 more, left out to keep the rules frozen); Balanced may trade any of the 37, and in practice trades 7, all with a liquid ETF. Other sectors trades Auto, FMCG, Realty, Energy, Oil &amp; Gas and Defence, which none of the others trade.
+                        Selective was frozen on 5 Dec 2026. Both Scaled strategies switched to Hybrid sizing on 14 Dec, when Balanced moved to 365 days and Other sectors was added. Updates at 6:30 PM IST every weekday together with the live tab.</p>
                     <div id="st-msg" class="text-sm mb-3"></div>
                     <div id="st-active" class="hidden mb-5 p-4 rounded-lg border border-blue-500/40 bg-blue-500/10">
                         <div class="flex justify-between text-sm mb-2"><span class="st-active-msg">Starting…</span><span class="st-active-pct">0%</span></div>
@@ -1148,11 +1149,11 @@
                     </div>
                     <div class="flex flex-wrap items-center gap-x-6 gap-y-3 mb-5">
                         <div class="flex items-center gap-2"><span class="text-sm text-slate-400">Calls</span>
-                            <div class="dip-seg" id="dip-seg-conf"><button data-v="all">HIGH + MEDIUM</button><button data-v="high">HIGH only</button></div></div>
+                            <div class="dip-seg" id="dip-seg-conf"><button data-v="all">HIGH + MEDIUM calls</button><button data-v="high">HIGH calls</button></div></div>
                         <div class="flex items-center gap-2"><span class="text-sm text-slate-400">Overlapping calls</span>
-                            <div class="dip-seg" id="dip-seg-cap"><button data-v="separate">Separate buckets</button><button data-v="cap1L">Max ₹1L per sector per day</button></div></div>
+                            <div class="dip-seg" id="dip-seg-cap"><button data-v="separate">One buy per call</button><button data-v="cap1L">One buy per index a day</button></div></div>
                         <div class="flex items-center gap-2"><span class="text-sm text-slate-400">Buy at</span>
-                            <div class="dip-seg" id="dip-seg-fill"><button data-v="close">Same-day close</button><button data-v="nextopen">Next-day open</button><button data-v="next">Next-day close</button></div></div>
+                            <div class="dip-seg" id="dip-seg-fill"><button data-v="close">Same close</button><button data-v="nextopen">Next open</button><button data-v="next">Next close</button></div></div>
                     </div>
                     <div id="dip-answer" class="p-4 rounded-xl border border-slate-700 bg-slate-900/50 text-sm leading-relaxed mb-5"></div>
                     <div id="dip-cards" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
@@ -1222,7 +1223,7 @@
                 <!-- Costs -->
                 <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mb-8">
                     <h2 class="text-xl font-bold mb-1">Cost sensitivity</h2>
-                    <p class="text-slate-400 text-xs mb-3">Same-day close fills. Statutory charges (stamp 0.015% on buys, STT 0.001% on sells, exchange, SEBI, GST, DP ₹15.34 per sell) are always on; only the bid-ask half-spread changes. The results above use 0.05%.</p>
+                    <p class="text-slate-400 text-xs mb-3">Same-close fills. Statutory charges (stamp 0.015% on buys, STT 0.001% on sells, exchange, SEBI, GST, DP ₹15.34 per sell) are always on; only the bid-ask half-spread changes. The results above use 0.05%.</p>
                     <div class="overflow-x-auto" id="dip-costs"></div>
                 </div>
 
@@ -1232,9 +1233,9 @@
                         <li><strong>No look-ahead.</strong> Each day's calls come from the engine run at 08:00 IST with only that timestamp. A buy needs that day's close to be 1% or more below the previous session's close, so the earliest fill is that close.
                             Windows end where the ephemeris says the trigger ends (the planet's sign or nakshatra exit, the stated months), never on prices.</li>
                         <li><strong>One call, one bucket.</strong> A call that repeats day after day is one bucket from its first day. A new bucket opens only when the same call isn't already open.
-                            With <em>separate buckets</em> two different calls on one sector can both buy on the same dip; <em>max ₹1L per sector per day</em> buys once.</li>
+                            With <em>one buy per call</em> two different calls on one sector can both buy on the same dip; <em>one buy per index a day</em> buys once.</li>
                         <li><strong>Real index history only.</strong> No buys before an index's launch date (no back-calculated history). Calls on sectors with no index in the list are skipped and counted below the sector table.</li>
-                        <li><strong>Fills.</strong> <em>Same-day close</em> assumes you can buy at the close of the dip day (needs a near-close order). <em>Next-day open</em> is what you can actually place after seeing the close.</li>
+                        <li><strong>Fills.</strong> <em>Same close</em> assumes you can buy at the close of the dip day (needs a near-close order). <em>Next open</em> is what you can actually place after seeing the close; <em>next close</em> buys at the following session's close.</li>
                         <li><strong>Random timing.</strong> Each draw shifts all of an index's calls by one random offset (keeping their lengths, spacing and overlaps), then reruns the strategy. The percentile is where the real calls rank among the draws.</li>
                         <li><strong>Every-dip benchmark.</strong> Buys the same sectors on every 1% dip, ignoring the calls, and holds each buy as long as the strategy held its average buy. If timing adds nothing, the two match.</li>
                         <li><strong>Returns.</strong> Average return is per ₹1 lakh trade. XIRR is money-weighted on actual cash flows. <em>Growth of ₹100</em> is time-weighted: each day's mark-to-market profit over the capital invested the day before, so idle cash doesn't count.
@@ -1261,7 +1262,7 @@
                 <p class="text-slate-400 text-sm mb-4">
                     Every strategy from the backtest tab, run to the latest close with what its rules say to buy or sell at the next session.
                     Pick the one you are forward testing; all of them are tracked and logged each evening, so you can switch and still compare.
-                    Updates itself at 6:30 PM IST every weekday. Trades after 5 Dec 2026, when the rules were frozen, are out of sample.
+                    Updates at 6:30 PM IST every weekday. Forward results count sessions after each strategy’s freeze date.
                 </p>
                 <div id="lv-msg" class="text-sm mb-3"></div>
                 <div id="lv-active" class="hidden mb-5 p-4 rounded-lg border border-blue-500/40 bg-blue-500/10">
@@ -2878,9 +2879,19 @@
         let dipRuns = [], dipData = null, dipPollTimer = null, dipChart = null;
         const dipSel = { conf: 'high', cap: 'cap1L', fill: 'nextopen', mode: 'twr', month: 'return', group: 'window', sortKey: 'pnl', sortDir: -1 };
         const DIP_CORE_ORDER = ['all_separate', 'high_separate', 'all_cap1L', 'high_cap1L'];
+        // Display names for every dip strategy, keyed by id. Saved run files carry older labels, so the page names
+        // strategies from here, never from the stored label. Ids stay fixed: the forward-test log is keyed on them.
+        const STRAT_NAMES = {
+            core: 'Selective', blended: 'Scaled', wide: 'Scaled + 6-month calls', balanced15: 'Balanced, 1.5% trigger, ticket grows',
+            callstart6: 'Other sectors: buy when a 6-month call starts',
+            all_separate: 'HIGH + MEDIUM calls · one buy per call', high_separate: 'HIGH calls · one buy per call',
+            all_cap1L: 'HIGH + MEDIUM calls · one buy per index a day', high_cap1L: 'HIGH calls · one buy per index a day'
+        };
+        const DIP_FILL_NAME = { close: 'Same close', nextopen: 'Next open', next: 'Next close' };
+        function flatName(core, fill) { return 'Flat ₹1L · ' + STRAT_NAMES[core] + (fill ? ' · buys ' + DIP_FILL_NAME[fill].toLowerCase() : ''); }
         const DIP_CORE_SHORT = {
-            all_separate: 'HIGH+MED · separate', high_separate: 'HIGH · separate',
-            all_cap1L: 'HIGH+MED · ₹1L cap', high_cap1L: 'HIGH · ₹1L cap'
+            all_separate: 'HIGH+MED · per call', high_separate: 'HIGH · per call',
+            all_cap1L: 'HIGH+MED · per index a day', high_cap1L: 'HIGH · per index a day'
         };
         const DIP_NAMES = {
             CNXAUTO: 'Auto', CNXCOMMODITIES: 'Commodities', CNXENERGY: 'Energy', CNXFINANCE: 'Financial Services', CNXFMCG: 'FMCG',
@@ -2917,24 +2928,28 @@
         const ST_API = '/api/admin/cosmic-dip/strategy';
         let stData = null, stLog = [], stActive = null, stSel = 'core', dxSel = 'lakh', lvSel = null;
         let stChart = null, stExpo = null, stPollTimer = null, stShowAll = false, lvShowAll = false;
-        const lvSizes = { account: 1000000, lakh: 100000 };
+        const lvSizes = { account: 10000000, lakh: 100000 };
         const ST_SERIES = [
-            { key: 'core', label: 'Core (frozen)', slot: 1, style: 'solid' },
-            { key: 'blended', label: 'Blended (sized by the drop)', slot: 2, style: 'solid' },
-            { key: 'wide', label: 'Blended + shorter calls', slot: 5, style: 'solid' },
+            { key: 'core', label: STRAT_NAMES.core, slot: 1, style: 'solid' },
+            { key: 'blended', label: STRAT_NAMES.blended, slot: 2, style: 'solid' },
+            { key: 'wide', label: STRAT_NAMES.wide, slot: 5, style: 'solid' },
+            { key: 'balanced15', label: STRAT_NAMES.balanced15, slot: 7, style: 'solid' },
+            { key: 'callstart6', label: STRAT_NAMES.callstart6, slot: 6, style: 'solid' },
             { key: 'nifty50', label: 'Nifty 50 buy & hold', slot: 3, style: 'dash' },
             { key: 'nifty500', label: 'Nifty 500 buy & hold', slot: 4, style: 'dot' },
         ];
         const stHidden = new Set();
         const ST_DESC = {
             core: 'Buys only big dips (3% or more) inside long bullish Cosmic windows, and only when the whole market is weak and the sector is lagging. Few trades, mostly in cash, smallest drawdowns.',
-            blended: 'Buys every 1.5%+ dip inside long bullish Cosmic windows, sized in proportion to the fall. Dips that pass the core’s filters buy full size; the rest buy a quarter. About 6x the trades and nearly double the money at work, for a slightly lower Sharpe and deeper drawdowns.',
-            wide: 'Blended, plus calls with 32–200 day windows (mostly the engine’s 6-month calls) at half size, on all 17 ETF indices. Trades 11 indices instead of 6 and about 10% more often, for a slightly lower Sharpe and a deeper worst fall than Blended.',
-            lakh: 'Buys ₹1 lakh of the index on every 1%+ fall inside any bullish Cosmic window and sells at the window’s end. No market filter and no stop, so it trades all the time and needs a lot of capital: the backtest peaked at several crore in open lots.'
+            blended: 'Buys dips of 1.5% or more inside long bullish Cosmic windows. Hybrid sizing raises the base from 1.5% to 3% as the invested share rises from 20% to 40%, and lowers it as exposure falls. Dips that miss Selective’s filters get quarter size.',
+            wide: 'Uses Scaled’s Hybrid sizing, with a base of 1.5% to 3% as exposure moves from 20% to 40%. Calls lasting 32–200 days, including six-month calls, buy at half the long-call size.',
+            balanced15: 'The Flat ₹1 lakh “Balanced” rule run as an account: only calls with windows of a year or more (365+ days), on all 37 indices, buying every 1.5%+ dip at 0.21% of the account, growing with the fall up to 6×. No market filter, no stop, no sector limit. Added 13 Dec 2026; the minimum window moved from 400 to 365 days on 14 Dec, so its forward test starts then.',
+            callstart6: 'For the sectors the others never trade (Auto, FMCG, Realty, Energy, Oil & Gas, Defence), which only get 6-month calls. No dip needed: buys the sector at the open after a 32+ day bullish call starts, 10% of the account scaled by volatility (25% cap per sector), and sells 182 days later. No stop, no market filter. Small and steady: about 80% in cash on average. Added 14 Dec 2026.',
+            lakh: 'Buys a flat ₹1 lakh of the index on every 1%+ fall inside any bullish Cosmic window and sells at the window’s end. No market filter and no stop, so it trades all the time and needs a lot of capital: the backtest peaked at several crore in open lots.'
         };
 
         function stStrat(id) { return stData && stData.strategies.find(s => s.id === (id || stSel)); }
-        function stLabel(s) { return (s.label || '').replace(/Rs /g, '₹'); }
+        function stLabel(s) { return s.kind === 'lakh' && s.core ? flatName(s.core, s.fill) : STRAT_NAMES[s.id] || (s.label || '').replace(/Rs /g, '₹'); }
         function stDate(d) { return d ? new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'; }
         function stOrd(n) { const v = n % 100; return n + (v >= 11 && v <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')); }
         function stLvl(x) { return x == null || !isFinite(x) ? '—' : Number(x).toLocaleString('en-IN', { maximumFractionDigits: 1, minimumFractionDigits: 1 }); }
@@ -2942,7 +2957,26 @@
         function stMsg(t, bad) {
             ['st-msg', 'lv-msg'].forEach(id => { const m = document.getElementById(id); m.className = 'text-sm mb-3 ' + (bad ? 'text-red-400' : 'text-slate-400'); m.textContent = t || ''; });
         }
-        function stEtf(etf) { return etf ? `<span class="text-slate-500">${escapeHtml(etf)}</span>` : '<span class="text-amber-400 text-xs">no liquid ETF</span>'; }
+        function stPlain(s) { return !!(s && s.cfg && (s.cfg.regime || 'none') === 'none' && (s.cfg.mom || 'none') === 'none'); }
+        function stSize(x) { return dipPct(x, x != null && Math.abs(x) < 0.01 ? 2 : 1); }
+        // ETFs per index from the 13 Dec 2026 recheck (dip_live.ETFS): [{symbol, amc, cr}], cr = median Rs crore traded a day
+        function stEtfList(index) { return (stData && stData.etfs && stData.etfs[index]) || []; }
+        function stCr(cr) { return cr >= 1 ? `₹${cr.toFixed(cr >= 10 ? 0 : 1)} cr` : `₹${Math.round(cr * 100)} lakh`; }
+        function stEtfThin(index) { const l = stEtfList(index); return !!(l.length && l[0].cr < ((stData && stData.etf_thin_cr) || 0.5)); }
+        function stEtf(etf, index) {
+            if (!etf) return '<span class="text-amber-400 text-xs" title="No ETF from any fund house tracks this index">no ETF</span>';
+            const l = stEtfList(index);
+            const tip = l.map((e, i) => `${i ? 'or ' : ''}${e.symbol} (${e.amc}): about ${stCr(e.cr)} traded a day`).join('; ');
+            return `<span class="text-slate-500"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${escapeHtml(etf)}${l.length > 1 ? ` <span class="text-xs">+${l.length - 1}</span>` : ''}</span>` +
+                (stEtfThin(index) ? ' <span class="text-amber-400 text-xs">thin</span>' : '');
+        }
+        function stEtfNote(a) {
+            if (!a.etf) return ' <span class="text-amber-400">No ETF tracks this index.</span>';
+            const l = stEtfList(a.index);
+            const alt = l.slice(1).map(e => e.symbol).join(' or ');
+            return (alt ? ` <span class="text-slate-400">Or ${escapeHtml(alt)}.</span>` : '') + (stEtfThin(a.index)
+                ? ` <span class="text-amber-400">Thin ETF (about ${stCr(l[0].cr)} traded a day): use a limit order near its iNAV.</span>` : '');
+        }
         function stTable(head, rows, alignRight) {
             return `<table class="w-full text-sm"><thead><tr class="text-left text-slate-400 border-b border-slate-700">${head.map((h, i) =>
                 `<th class="py-2 pr-3 font-medium ${alignRight && alignRight[i] ? 'num' : ''}">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r =>
@@ -3026,7 +3060,9 @@
             }
             empty.classList.add('hidden'); body.classList.remove('hidden');
             document.getElementById('st-asof').textContent = stAsof();
-            document.getElementById('st-desc').textContent = '';
+            const selected = stStrat();
+            document.getElementById('st-desc').textContent = ['blended', 'wide'].includes(stSel) && selected?.cfg?.sizing !== 'hybrid'
+                ? 'These cached results predate Hybrid sizing. Update to latest close to recalculate them.' : '';
             stRenderCards(); stRenderChart(); stRenderYears(); stRenderRules(); stRenderTrades();
         }
 
@@ -3080,9 +3116,8 @@
 
         function stRenderChart() {
             if (!stData || dxSel === 'lakh') return;
-            const core = stStrat('core'), blended = stStrat('blended'), wide = stStrat('wide'), dates = core.curves.dates;
-            const data = { core: core.curves.strategy, blended: blended ? blended.curves.strategy : null, wide: wide ? wide.curves.strategy : null,
-                nifty50: core.curves.nifty50, nifty500: core.curves.nifty500 };
+            const core = stStrat('core'), dates = core.curves.dates, data = { nifty50: core.curves.nifty50, nifty500: core.curves.nifty500 };
+            ['core', 'blended', 'wide', 'balanced15', 'callstart6'].forEach(k => { const x = stStrat(k); data[k] = x ? x.curves.strategy : null; });
             const series = ST_SERIES.filter(x => data[x.key]);
             document.getElementById('st-legend').innerHTML = series.map(x => {
                 const on = !stHidden.has(x.key), strong = x.key === stSel;
@@ -3134,16 +3169,16 @@
         window.addEventListener('kagger:themechange', () => { if (stData) setTimeout(stRenderChart, 50); });
 
         function stRenderYears() {
-            const c = stStrat('core'), b = stStrat('blended'), w = stStrat('wide');
-            const by = {}, wy = {}; (b ? b.years : []).forEach(y => by[y.year] = y.strategy); (w ? w.years : []).forEach(y => wy[y.year] = y.strategy);
+            const c = stStrat('core'), ks = ['core', 'blended', 'wide', 'balanced15', 'callstart6'].filter(k => stStrat(k)), by = {};
+            ks.forEach(k => { by[k] = {}; stStrat(k).years.forEach(y => by[k][y.year] = y.strategy); });
             const sel = k => k === stSel ? 'font-semibold text-slate-100' : '';
             const cell = (x, k) => `<span class="${sel(k)} ${stTone(x)}">${dipPct(x)}</span>`;
             const thisYear = +stData.prices_last_day.slice(0, 4);
             document.getElementById('st-years').innerHTML = stTable(
-                ['Year', '<span class="' + sel('core') + '">Core</span>', '<span class="' + sel('blended') + '">Blended</span>'].concat(w ? ['<span class="' + sel('wide') + '">+ shorter</span>'] : []).concat(['Nifty 50', 'Nifty 500']),
-                c.years.slice().reverse().map(y => [String(y.year) + (y.year === thisYear ? ' <span class="text-slate-500">to date</span>' : ''),
-                    cell(y.strategy, 'core'), cell(by[y.year], 'blended')].concat(w ? [cell(wy[y.year], 'wide')] : []).concat([cell(y.nifty50), cell(y.nifty500)])),
-                w ? [0, 1, 1, 1, 1, 1] : [0, 1, 1, 1, 1]);
+                ['Year'].concat(ks.map(k => '<span class="' + sel(k) + '">' + STRAT_NAMES[k] + '</span>')).concat(['Nifty 50', 'Nifty 500']),
+                c.years.slice().reverse().map(y => [String(y.year) + (y.year === thisYear ? ' <span class="text-slate-500">to date</span>' : '')]
+                    .concat(ks.map(k => cell(by[k][y.year], k))).concat([cell(y.nifty50), cell(y.nifty500)])),
+                [0].concat(ks.map(() => 1)).concat([1, 1]));
         }
 
         // A rule is {rule, why} (older results: a plain string).
@@ -3156,39 +3191,51 @@
         function dxRenderLakhRules() {
             document.getElementById('dx-lakh-rules').innerHTML = !stData ? '<li class="text-slate-500">Loading…</li>'
                 : stData.lakh_rules ? stRulesHtml(stData.lakh_rules)
-                : '<li class="text-slate-500">Shown after the next update (Update to latest close on Core or Blended).</li>';
+                : '<li class="text-slate-500">Shown after the next update (Update to latest close on Selective or Scaled).</li>';
         }
 
         function stRenderRules() {
             const s = stStrat(), pl = s.placebo;
             document.getElementById('st-rules').innerHTML = stRulesHtml(s.rules);
-            const best = s.nocosmic.slice().sort((a, b) => b.sharpe - a.sharpe)[0];
+            const best = s.nocosmic.slice().sort((a, b) => b.sharpe - a.sharpe)[0], start = stStart(s);
             const rank = !pl ? 'The random-timing control was not run in this update.'
-                : `Moving the same call windows to random dates ${pl.draws} times gives a median Sharpe of ${dipNum(pl.median)} (95th percentile ${dipNum(pl.p95)}).
+                : `Moving ${start ? 'each sector’s call starts' : 'the same call windows'} to random dates ${pl.draws} times gives a median Sharpe of ${dipNum(pl.median)} (95th percentile ${dipNum(pl.p95)}).
                    The real timing, at ${dipNum(s.metrics.sharpe)}, beats ${dipPct(pl.percentile / 100, 1)} of them.`;
+            const picked = s.id === 'balanced15' ? 'Picked on the full 2008–2026 period as the best of many Flat ₹1 lakh sizing rules; its buy size comes from the fixed-ticket rule’s peak capital, which is hindsight.'
+                : s.cfg?.sizing === 'hybrid' ? `Hybrid sizing was selected after comparing sizing rules on 2008–2026 data. Forward results start after ${stDate(s.forward.from)}.`
+                : start ? 'Picked on 14 Dec 2026 on the full 2008–2026 period from about 35,000 setups (dip buys and call starts), from a flat neighbourhood: each half of the period gave Sharpe 0.61 and 1.05, and allowing for the number of setups tried the chance its edge is real is about 85%. Only 74 buys, and Defence (traded since 2022) carries a lot of it.'
+                : 'Selected on the full 2008–2026 period from about 100,000 setups, picked from a flat neighbourhood.';
             document.getElementById('st-robust').innerHTML =
                 `<p class="mb-2">${rank}</p>
-                 <p class="mb-2">Same filters and sizing without Cosmic calls (buy every qualifying dip, hold a fixed period): the best hold reaches Sharpe
+                 <p class="mb-2">${start ? 'Same sectors and sizing without Cosmic calls (buy every 1.5%+ dip, hold a fixed period)' : 'Same filters and sizing without Cosmic calls (buy every qualifying dip, hold a fixed period)'}: the best hold reaches Sharpe
                     ${dipNum(best.sharpe)} (${best.hold} days, max drawdown ${dipPct(best.max_dd)}).</p>
                  ${stTable(['Hold', 'Buys', 'Sharpe', 'CAGR', 'Max DD'], s.nocosmic.map(n => [n.hold + ' d', dipInt(n.buys), dipNum(n.sharpe), dipPct(n.cagr), dipPct(n.max_dd)]), [0, 1, 1, 1, 1])}
-                 <p class="text-xs text-slate-500 mt-3">Selected on the full 2008–2026 period from about 100,000 setups, picked from a flat neighbourhood. Index prices stand in for ETFs
+                 <p class="text-xs text-slate-500 mt-3">${picked} Index prices stand in for ETFs
                     (tracking error not modelled), positions earn a 1%/yr dividend proxy, costs include brokerage, STT, stamp duty, DP charges and a 0.05% spread. Taxes are not modelled.
                     Research, not investment advice; you place any trades.</p>`;
         }
 
-        function stAcctTradeRows(list, core) {
+        // mode: 'core' (no size column), 'mult' (size grows with the fall only), 'tier' (full or quarter size),
+        // 'start' (bought when a call starts, no dip: the third column is the call's first day, the fifth the volatility multiplier)
+        function stStart(s) { return !!(s && s.cfg && s.cfg.entry === 'call_start'); }
+        function stMode(s) { return s.id === 'core' ? 'core' : stStart(s) ? 'start' : stPlain(s) ? 'mult' : 'tier'; }
+        function stAcctTradeRows(list, mode) {
             return list.map(x => [stDate(x.fill_day) + (x.forward ? ' <span class="text-emerald-400 text-xs">live</span>' : ''),
-                `${escapeHtml(dipName(x.index))} ${stEtf(x.etf)}`, dipPct(x.dip, 1), dipPct(x.size_pct, 1)]
-                .concat(core ? [] : [(x.full_size ? 'Full' : 'Quarter') + (x.short_call ? ' × ½ (shorter call)' : '')])
+                `${escapeHtml(dipName(x.index))} ${stEtf(x.etf, x.index)}`, mode === 'start' ? stDate(x.dip_day) : dipPct(x.dip, 1), stSize(x.size_pct)]
+                .concat(mode === 'core' ? [] : [mode === 'mult' || mode === 'start' ? dipNum(x.mult, 1) + '×' : (x.full_size ? 'Full' : 'Quarter') + (x.short_call ? ' × ½ (shorter call)' : '')
+                    + (x.base_pct == null ? '' : `<div class="text-xs text-slate-400">${dipPct(x.base_pct, 2)} base at ${dipPct(x.invested_before, 2)} invested</div>`)])
                 .concat([x.exit_day ? stDate(x.exit_day) : '<span class="text-slate-500">open</span>', escapeHtml(x.exit_reason), dipInt(x.hold_days),
                     `<span class="${stTone(x.ret)}">${dipPct(x.ret)}</span>`, `<span class="text-slate-400">${escapeHtml(x.driver || '')} · ${dipInt(x.window_days)} d window</span>`]));
         }
-        function stAcctTradeHead(core) { return ['Bought', 'Index (ETF)', 'Dip', 'Size'].concat(core ? [] : ['Size rule']).concat(['Sold', 'Why', 'Days', 'Return', 'Call']); }
-        function stAcctTradeRight(core) { return [0, 0, 1, 1].concat(core ? [] : [0]).concat([0, 0, 1, 1, 0]); }
+        function stAcctTradeHead(mode) {
+            return ['Bought', 'Index (ETF)', mode === 'start' ? 'Call started' : 'Dip', 'Size'].concat(mode === 'core' ? [] : [mode === 'mult' ? 'Size (× base)' : mode === 'start' ? 'Volatility ×' : 'Size rule'])
+                .concat(['Sold', 'Why', 'Days', 'Return', 'Call']);
+        }
+        function stAcctTradeRight(mode) { return [0, 0, mode === 'start' ? 0 : 1, 1].concat(mode === 'core' ? [] : [mode === 'tier' ? 0 : 1]).concat([0, 0, 1, 1, 0]); }
 
         function stRenderTrades() {
-            const s = stStrat(), core = s.id === 'core', t = s.trades.slice().reverse(), shown = stShowAll ? t : t.slice(0, 40);
-            document.getElementById('st-trades').innerHTML = stTable(stAcctTradeHead(core), stAcctTradeRows(shown, core), stAcctTradeRight(core)) + (t.length > 40
+            const s = stStrat(), mode = stMode(s), t = s.trades.slice().reverse(), shown = stShowAll ? t : t.slice(0, 40);
+            document.getElementById('st-trades').innerHTML = stTable(stAcctTradeHead(mode), stAcctTradeRows(shown, mode), stAcctTradeRight(mode)) + (t.length > 40
                 ? `<button class="text-sm text-slate-400 hover:text-white mt-2" onclick="stShowAll = !stShowAll; stRenderTrades()">${stShowAll ? 'Show the latest 40' : `Show all ${dipInt(t.length)}`}</button>` : '');
         }
 
@@ -3219,7 +3266,7 @@
             const opt = s => `<option value="${s.id}" ${s.id === lvSel ? 'selected' : ''}>${escapeHtml(stLabel(s))}${s.id === stActive.active ? '  · forward testing' : ''}</option>`;
             const acct = stData.strategies.filter(s => s.kind === 'account'), lakh = stData.strategies.filter(s => s.kind === 'lakh');
             document.getElementById('lv-sel').innerHTML = `<optgroup label="Account strategies (fixed account, idle cash in a liquid fund)">${acct.map(opt).join('')}</optgroup>
-                <optgroup label="₹1 lakh per dip (same-day-close fills can't be traded live)">${lakh.map(opt).join('')}</optgroup>`;
+                <optgroup label="Flat ₹1L per dip (same-close fills can't be traded live)">${lakh.map(opt).join('')}</optgroup>`;
             const s = lvStrat();
             const since = (stActive.history || []).filter(h => h.id === stActive.active).slice(-1)[0];
             document.getElementById('lv-active-box').innerHTML = s.id === stActive.active
@@ -3233,47 +3280,73 @@
 
         function lvRenderSignal() {
             const s = lvStrat(); if (!s) return;
-            const sig = s.signal, size = lvSize(), acct = s.kind === 'account', core = s.id === 'core';
+            const sig = s.signal, size = lvSize(), acct = s.kind === 'account', core = s.id === 'core', start = stStart(s), plain = acct && !start && stPlain(s);
             const rs = p => dipRs(p * size), lk = n => dipRs(n * size);
             let head = `From the close on <strong>${stDate(sig.as_of)}</strong>, for the session on <strong>${stDate(sig.next_session)}</strong>.`;
-            if (acct) {
+            if (sig.base_pct != null) {
+                head += ` The paper account closed ${dipPct(sig.invested, 2)} invested and ${dipPct(sig.cash, 2)} in cash. The <strong>Hybrid base is ${dipPct(sig.base_pct, 2)}</strong> (${rs(sig.base_pct)} for a 3% fall before adjustments). The minimum buy is ${dipPct(sig.min_buy_pct, 2)} (${rs(sig.min_buy_pct)}).`;
+            } else if (['blended', 'wide'].includes(s.id)) {
+                head += ' These cached signals predate Hybrid sizing. Update to latest close to recalculate them.';
+            }
+            if (start) {
+                head += ` No dip or market filter: a sector buys at the next open when a bullish call of ${dipInt(s.cfg.min_wlen)}+ days starts on it, and each buy is sold ${dipInt(s.cfg.hold)} days later. The account is ${dipPct(sig.invested)} invested and ${dipPct(sig.cash)} in cash.`;
+            } else if (plain) {
+                head += ` No market filter: every ${dipPct(-s.cfg.dip, 1)}+ fall inside an open ${dipInt(s.cfg.min_wlen)}+ day window buys. The account is ${dipPct(sig.invested)} invested and ${dipPct(sig.cash)} in cash.`;
+            } else if (acct) {
                 head += ' ' + (sig.nifty_below_200dma
                     ? 'Nifty 50 is <strong class="text-emerald-400">below</strong> its 200-day average, so dips in lagging sectors buy full size.'
-                    : `Nifty 50 is <strong class="text-slate-100">above</strong> its 200-day average, so ${core ? 'the core buys nothing until it falls below' : 'dips buy a quarter size until it falls below'}.`)
-                    + ` The account is ${dipPct(sig.invested)} invested and ${dipPct(sig.cash)} in cash.`;
+                    : `Nifty 50 is <strong class="text-slate-100">above</strong> its 200-day average, so ${core ? 'Selective buys nothing until it falls below' : 'dips buy a quarter size until it falls below'}.`)
+                    + (sig.base_pct != null ? '' : ` The account is ${dipPct(sig.invested)} invested and ${dipPct(sig.cash)} in cash.`);
             } else {
                 head += ` ${dipInt(s.open.lots)} lots are open (${lk(s.open.cost / 1e5)} at cost).`;
             }
             const acts = sig.actions || [];
-            const buy = a => acct
-                ? `<strong>${dipPct(a.size_pct, 1)}</strong> of the account, about <strong>${rs(a.size_pct)}</strong>. The index fell ${dipPct(-a.dip)} at the close${core ? '' : a.full_size ? '; full size' : '; quarter size (market or sector filter not met)'}${a.short_call ? ', halved because only a shorter call is open' : ''}.`
+            const buy = a => start
+                ? `<strong>${stSize(a.size_pct)}</strong> of the account, about <strong>${rs(a.size_pct)}</strong> (${dipNum(a.mult, 1)}× the base ${stSize(s.cfg.frac)} for its volatility). A new ${dipInt(a.call_days)}-day ${escapeHtml(a.driver || '')} call (${escapeHtml(a.confidence || '')}) started: ${escapeHtml(a.target || '')}. Sell at the last close on or before ${stDate(a.sell_by)}.`
+                : plain
+                ? `<strong>${stSize(a.size_pct)}</strong> of the account, about <strong>${rs(a.size_pct)}</strong>. The index fell ${dipPct(-a.dip)} at the close, so the buy is ${dipNum(a.mult, 1)}× the base ${stSize(s.cfg.frac)}.`
+                : acct
+                ? `<strong>${stSize(a.size_pct)}</strong> of the account, about <strong>${rs(a.size_pct)}</strong>. The index fell ${dipPct(-a.dip)} at the close${core ? '' : a.full_size ? '; full size' : '; quarter size (market or sector filter not met)'}${a.short_call ? ', halved because only a shorter call is open' : ''}.`
                 : `<strong>${a.lots} × ${lk(1)}</strong> = ${lk(a.lots)} ${escapeHtml(a.when)}. The index fell ${dipPct(-a.dip)} at the close${a.lots > 1 ? ` (${a.lots} open calls)` : ''}.`;
             const sell = a => acct ? `It is ${dipPct(a.weight)} of the account, about ${rs(a.weight)}.` : `${a.lots} lot${a.lots > 1 ? 's' : ''}.`;
             const list = acts.length ? `<ul class="space-y-2 mb-4">${acts.map(a => a.type === 'BUY'
-                ? `<li class="p-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-sm"><strong class="text-emerald-300">BUY ${escapeHtml(a.etf || dipName(a.index))}</strong>${a.etf ? ` (${escapeHtml(dipName(a.index))})` : ''}${acct ? ' at the open' : ''}: ${buy(a)}${a.etf ? '' : ' <span class="text-amber-400">This index has no liquid ETF.</span>'}</li>`
+                ? `<li class="p-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-sm"><strong class="text-emerald-300">BUY ${escapeHtml(a.etf || dipName(a.index))}</strong>${a.etf ? ` (${escapeHtml(dipName(a.index))})` : ''}${acct ? ' at the open' : ''}: ${buy(a)}${stEtfNote(a)}</li>`
                 : `<li class="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-sm"><strong class="text-amber-300">SELL ${escapeHtml(a.etf || dipName(a.index))}</strong>${a.etf ? ` (${escapeHtml(dipName(a.index))})` : ''}: ${escapeHtml(a.why)}, ${escapeHtml(a.when)}. ${sell(a)}</li>`).join('')}</ul>`
                 : '<div class="p-3 rounded-lg border border-slate-700 bg-slate-900/50 text-sm mb-4">No trades for the next session.</div>';
+            const skips = (sig.rows || []).filter(r => r.action && r.action.type === 'SKIP');
+            const skipped = skips.length ? `<div class="text-sm text-slate-400 mb-4"><span class="text-slate-500 font-semibold">${start ? 'Not bought:' : 'Dipped but not bought:'}</span> ${skips.map(r =>
+                `${escapeHtml(r.etf || dipName(r.index))}${r.etf ? ` (${escapeHtml(dipName(r.index))})` : ''}${start ? ':' : ` fell ${dipPct(-r.ret, 2)};`} ${escapeHtml(r.action.why)}.`).join(' ')}</div>` : '';
             const open = sig.rows.filter(r => r.window);
             let watch;
-            if (!open.length) watch = `<p class="text-sm text-slate-500">No index has an open bullish window${acct ? ` of ${s.cfg.short_w ? s.cfg.short_min : s.cfg.min_wlen} days or more` : ''} right now, so nothing can trigger.</p>`;
+            if (!open.length) watch = `<p class="text-sm text-slate-500">No index has an open bullish window${acct ? ` of ${s.cfg.short_w ? s.cfg.short_min : s.cfg.min_wlen} days or more` : ''} right now${start ? '' : ', so nothing can trigger'}.</p>`;
+            else if (start) watch = stTable(['Index (ETF)', 'Latest call', 'Started', 'Window ends', 'Held', 'Next sale by'],
+                open.map(r => [`<strong>${escapeHtml(dipName(r.index))}</strong> ${stEtf(r.etf, r.index)}`,
+                    `<span class="text-slate-400">${escapeHtml(r.window.driver || '')} · ${escapeHtml(r.window.confidence || '')} · ${dipInt(r.window.days)} d${r.windows > 1 ? ` (${r.windows} open)` : ''}</span>`,
+                    stDate(r.window.start) + (r.window.new ? ' <span class="text-emerald-400 text-xs">new</span>' : ''), stDate(r.window.end),
+                    r.held > 0.00005 ? stSize(r.held) : '—', r.sell_by ? stDate(r.sell_by) : '—']), [0, 0, 0, 0, 1, 0]);
+            else if (plain) watch = stTable(['Index (ETF)', 'Bullish window ends', 'Call', 'Last close', 'Buys if the index closes at or below', 'Held'],
+                open.map(r => [`<strong>${escapeHtml(dipName(r.index))}</strong> ${stEtf(r.etf, r.index)}`, `${stDate(r.window.end)} <span class="text-slate-500">(${dipInt(r.window.days)} d)</span>`,
+                    `<span class="text-slate-400">${escapeHtml(r.window.driver || '')} · ${escapeHtml(r.window.confidence || '')}</span>`, `<span class="${stTone(r.ret)}">${dipPct(r.ret, 2)}</span>`,
+                    `${stLvl(r.trigger_close)} <span class="text-slate-500">(${dipPct(s.cfg.dip, 1)})</span>`, r.held > 0.00005 ? stSize(r.held) : '—']), [0, 0, 0, 1, 1, 1]);
             else if (acct) watch = stTable(
                 ['Index (ETF)', 'Bullish window ends', 'Call', 'Last close', 'Buys if the index closes at or below', 'Sector vs Nifty, 126 days', core ? 'Would buy?' : 'Size if it dips', 'Held'],
                 open.map(r => {
                     const w = r.window;
                     const sz = core ? (r.full_size ? '<span class="text-emerald-400">Yes</span>' : '<span class="text-slate-500">No: ' + (!sig.nifty_below_200dma ? 'Nifty above 200-day' : 'sector not lagging') + '</span>')
                         : (r.full_size ? '<span class="text-emerald-400">Full</span>' : 'Quarter') + (w.long === false ? ' × ½ <span class="text-slate-500">(shorter call)</span>' : '');
-                    return [`<strong>${escapeHtml(dipName(r.index))}</strong> ${stEtf(r.etf)}`, `${stDate(w.end)} <span class="text-slate-500">(${dipInt(w.days)} d)</span>`,
+                    return [`<strong>${escapeHtml(dipName(r.index))}</strong> ${stEtf(r.etf, r.index)}`, `${stDate(w.end)} <span class="text-slate-500">(${dipInt(w.days)} d)</span>`,
                         `<span class="text-slate-400">${escapeHtml(w.driver || '')} · ${escapeHtml(w.confidence || '')}</span>`, `<span class="${stTone(r.ret)}">${dipPct(r.ret, 2)}</span>`,
                         `${stLvl(r.trigger_close)} <span class="text-slate-500">(${dipPct(s.cfg.dip, 1)})</span>`,
                         r.mom_rel == null ? '—' : `<span class="${r.lagging ? 'text-emerald-400' : ''}">${dipPct(r.mom_rel)} ${r.lagging ? '(lagging)' : '(leading)'}</span>`,
                         sz, r.held > 0.0005 ? dipPct(r.held) : '—'];
                 }), [0, 0, 0, 1, 1, 1, 0, 1]);
             else watch = stTable(['Index (ETF)', 'Open calls', 'Latest window ends', 'Last close', 'Buys if the index closes at or below', 'Lots held'],
-                open.map(r => [`<strong>${escapeHtml(dipName(r.index))}</strong> ${stEtf(r.etf)}`, dipInt(r.windows),
+                open.map(r => [`<strong>${escapeHtml(dipName(r.index))}</strong> ${stEtf(r.etf, r.index)}`, dipInt(r.windows),
                     `${stDate(r.window.end)} <span class="text-slate-500">${escapeHtml(r.window.driver || '')} · ${escapeHtml(r.window.confidence || '')}</span>`,
                     `<span class="${stTone(r.ret)}">${dipPct(r.ret, 2)}</span>`, `${stLvl(r.trigger_close)} <span class="text-slate-500">(−1.0%)</span>`, dipInt(r.held_lots)]), [0, 1, 0, 1, 1, 1]);
-            document.getElementById('lv-signal').innerHTML = `<p class="text-sm text-slate-300 mb-3">${head}</p>${list}
-                <div class="text-xs text-slate-400 mb-1">Indices with an open bullish window. Trigger levels are index closes, not ETF prices.</div>${watch}`;
+            document.getElementById('lv-signal').innerHTML = `<p class="text-sm text-slate-300 mb-3">${head}</p>${list}${skipped}
+                <div class="text-xs text-slate-400 mb-1">${start ? `Sectors with a bullish call of ${dipInt(s.cfg.min_wlen)}+ days open now. A sector buys only at the open after a new call’s first day; an open call doesn’t buy again.`
+                    : 'Indices with an open bullish window. Trigger levels are index closes, not ETF prices.'}</div>${watch}`;
         }
 
         function lvRenderCards() {
@@ -3316,10 +3389,10 @@
             if (s.kind === 'account') {
                 const p2 = pos.slice().sort((a, b) => b.fill_day.localeCompare(a.fill_day)), tot = p2.reduce((a, p) => a + p.weight, 0);
                 el.innerHTML = `<p class="text-xs text-slate-400 mb-1">${p2.length} lots, ${dipPct(tot)} of the account (about ${dipRs(tot * size)} for your size).</p>` + stTable(
-                    ['Bought', 'Index (ETF)', 'Size at buy', 'Entry (index)', 'Return', 'Now in account', 'Stop below', 'Window ends'],
-                    p2.map(p => [stDate(p.fill_day), `${escapeHtml(dipName(p.index))} ${stEtf(p.etf)}`, dipPct(p.size_pct, 1), stLvl(p.entry),
+                    ['Bought', 'Index (ETF)', 'Size at buy', 'Entry (index)', 'Return', 'Now in account', 'Stop below', stStart(s) ? 'Sell by' : 'Window ends'],
+                    p2.map(p => [stDate(p.fill_day), `${escapeHtml(dipName(p.index))} ${stEtf(p.etf, p.index)}`, stSize(p.size_pct), stLvl(p.entry),
                         `<span class="${stTone(p.ret)}">${dipPct(p.ret)}</span>`, `${dipPct(p.weight, 2)} <span class="text-slate-500">${dipRs(p.weight * size)}</span>`,
-                        stLvl(p.stop_level), stDate(p.window_end)]), [0, 0, 1, 1, 1, 1, 1, 0]);
+                        stLvl(p.stop_level), stDate(stStart(s) ? p.sell_by : p.window_end)]), [0, 0, 1, 1, 1, 1, 1, 0]);
                 return;
             }
             // Rs 1 lakh lots, grouped by index and call window
@@ -3334,7 +3407,7 @@
             const cost = rows.reduce((a, x) => a + x.cost, 0), val = rows.reduce((a, x) => a + x.value, 0);
             el.innerHTML = `<p class="text-xs text-slate-400 mb-1">${dipInt(pos.length)} lots in ${rows.length} call windows: ${dipRs(cost * k)} at cost, worth ${dipRs(val * k)} now.</p>` + stTable(
                 ['Index (ETF)', 'Call', 'Window ends', 'Lots', 'Bought', 'At cost', 'Worth now', 'Return'],
-                rows.map(x => [`${escapeHtml(dipName(x.index))} ${stEtf(x.etf)}`, `<span class="text-slate-400">${escapeHtml(x.driver || '')}</span>`, stDate(x.end), dipInt(x.lots),
+                rows.map(x => [`${escapeHtml(dipName(x.index))} ${stEtf(x.etf, x.index)}`, `<span class="text-slate-400">${escapeHtml(x.driver || '')}</span>`, stDate(x.end), dipInt(x.lots),
                     x.first === x.last ? stDate(x.first) : `${stDate(x.first)} – ${stDate(x.last)}`, dipRs(x.cost * k), dipRs(x.value * k),
                     `<span class="${stTone(x.value / x.cost - 1)}">${dipPct(x.value / x.cost - 1)}</span>`]), [0, 0, 0, 1, 0, 1, 1, 1]);
         }
@@ -3343,18 +3416,18 @@
             const s = lvStrat(); if (!s) return;
             const el = document.getElementById('lv-trades');
             if (s.kind === 'account') {
-                const core = s.id === 'core', t = s.trades.slice().reverse();
+                const mode = stMode(s), t = s.trades.slice().reverse();
                 const fwd = t.filter(x => x.forward), rest = t.filter(x => !x.forward);
                 const shown = fwd.concat(lvShowAll ? rest : rest.slice(0, 15));
                 el.innerHTML = `<p class="text-xs text-slate-400 mb-1">${fwd.length ? `${fwd.length} trades since the freeze (marked live), then the backtest's latest.` : 'No trades since the freeze yet. The backtest’s latest trades:'}</p>`
-                    + stTable(stAcctTradeHead(core), stAcctTradeRows(shown, core), stAcctTradeRight(core))
+                    + stTable(stAcctTradeHead(mode), stAcctTradeRows(shown, mode), stAcctTradeRight(mode))
                     + (rest.length > 15 ? `<button class="text-sm text-slate-400 hover:text-white mt-2" onclick="lvShowAll = !lvShowAll; lvRenderTrades()">${lvShowAll ? 'Show fewer' : `Show all ${dipInt(t.length)}`}</button>` : '');
                 return;
             }
             const t = s.trades, nf = t.filter(x => x.forward).length;
             el.innerHTML = `<p class="text-xs text-slate-400 mb-1">${nf ? `${nf} buys since the freeze (marked live), then the latest closed trades.` : 'No buys since the freeze yet. The latest closed trades:'}</p>` + stTable(
                 ['Bought', 'Index (ETF)', 'Entry (index)', 'Sold', 'Exit (index)', 'Return', 'Call'],
-                t.map(x => [stDate(x.buy_day) + (x.forward ? ' <span class="text-emerald-400 text-xs">live</span>' : ''), `${escapeHtml(dipName(x.index))} ${stEtf(x.etf)}`,
+                t.map(x => [stDate(x.buy_day) + (x.forward ? ' <span class="text-emerald-400 text-xs">live</span>' : ''), `${escapeHtml(dipName(x.index))} ${stEtf(x.etf, x.index)}`,
                     stLvl(x.buy_px), x.open ? '<span class="text-slate-500">open</span>' : stDate(x.exit_day), x.open ? stLvl(x.now_px) + ' <span class="text-slate-500">now</span>' : stLvl(x.exit_px),
                     `<span class="${stTone(x.ret)}">${dipPct(x.ret)}</span>`, `<span class="text-slate-400">${escapeHtml(x.driver || '')} · ${escapeHtml((x.confidence || '').replace(' CONFIDENCE', ''))}</span>`]),
                 [0, 0, 1, 0, 1, 1, 0]);
@@ -3362,12 +3435,12 @@
 
         function lvRenderLog() {
             const s = lvStrat(), rows = stLog.filter(r => r.strategy === lvSel), acct = s.kind === 'account';
-            const act = a => a.type === 'BUY' ? `BUY ${escapeHtml(a.etf || dipName(a.index))} ${acct ? dipPct(a.size_pct, 1) : a.lots + ' lot' + (a.lots > 1 ? 's' : '')}`
+            const act = a => a.type === 'BUY' ? `BUY ${escapeHtml(a.etf || dipName(a.index))} ${acct ? stSize(a.size_pct) : a.lots + ' lot' + (a.lots > 1 ? 's' : '')}`
                 : `SELL ${escapeHtml(a.etf || dipName(a.index))} (${escapeHtml(a.why)})`;
             document.getElementById('lv-log').innerHTML = rows.length ? stTable(['Close', 'Forward testing?', 'What the rules said'],
-                rows.map(r => [stDate(r.as_of), r.active ? '<span class="text-emerald-400">yes</span>' : '<span class="text-slate-500">no</span>',
+                rows.map(r => [stDate(r.as_of) + (s.cfg?.sizing === 'hybrid' && r.as_of < s.forward.from ? ' · before Hybrid' : ''), r.active ? '<span class="text-emerald-400">yes</span>' : '<span class="text-slate-500">no</span>',
                     (r.actions || []).length ? r.actions.map(act).join(' · ') : '<span class="text-slate-500">no trades</span>']))
-                : `<p class="text-sm text-slate-500">Starts with the first close after ${stDate(stData.frozen_on)}. Each evening's update records what every strategy's rules said at that close.</p>`;
+                : `<p class="text-sm text-slate-500">Starts with the close on ${stDate((s.forward && s.forward.from) || stData.frozen_on)}, whose orders fill in the first forward session. Each evening's update records what every strategy's rules said at that close.</p>`;
         }
 
         function lvRenderRules() {
@@ -3582,7 +3655,7 @@
             const years = (v.yearly || []).slice().sort((a, b) => b.pnl - a.pnl);
             const top2 = years.slice(0, 2), share = s.total_pnl ? top2.reduce((a, y) => a + y.pnl, 0) / s.total_pnl : null;
             document.getElementById('dip-answer').innerHTML =
-                `<strong>${escapeHtml(dipData.cores[v.core].label.replace(/Rs /g, '₹'))}, bought at ${escapeHtml(dipData.fills[v.fill].toLowerCase())}.</strong>
+                `<strong>${escapeHtml(flatName(v.core, v.fill))}.</strong>
                  ${dipInt(s.buys)} buys from ${dipInt(s.calls_that_bought)} calls returned <strong>${dipPct(s.avg_return_per_trade, 2)}</strong> on average
                  (median ${dipPct(s.median_return_per_trade)}), winning ${dipPct(s.win_rate)} of the time, for ${dipRs(s.total_pnl)} profit and an XIRR of ${dipPct(s.xirr_all)}.
                  Buying the same sectors on every dip and holding as long returned ${dipPct(s.everydip_same_sectors_avg_return)}, so the calls add
@@ -3745,7 +3818,7 @@
                 <th class="py-2 pr-3 text-left font-medium">Calls · overlap</th><th class="py-2 pr-3 text-left font-medium">Buy at</th>
                 ${cols.map(c => `<th class="py-2 pr-3 num font-medium">${c[0]}</th>`).join('')}</tr></thead><tbody>
                 ${rows.map(v => `<tr class="border-b border-slate-800 cursor-pointer hover:bg-slate-700/30 ${v.id === cur ? 'dip-row-sel' : ''}" onclick="dipSelectVariant('${v.id}')">
-                    <td class="py-2 pr-3 ${v.id === cur ? 'font-semibold' : ''}">${DIP_CORE_SHORT[v.core]}</td><td class="py-2 pr-3">${escapeHtml(dipData.fills[v.fill])}</td>
+                    <td class="py-2 pr-3 ${v.id === cur ? 'font-semibold' : ''}">${DIP_CORE_SHORT[v.core]}</td><td class="py-2 pr-3">${escapeHtml(DIP_FILL_NAME[v.fill])}</td>
                     ${cols.map(c => `<td class="py-2 pr-3 num">${c[1](v.stats, v)}</td>`).join('')}</tr>`).join('')}
                 </tbody></table>`;
         }
@@ -3754,7 +3827,7 @@
         function dipRenderBench() {
             const v = dipVar(dipCurId()); if (!v) return;
             const s = v.stats, ed = (v.everydip || {}).stats || {}, sd = v.same_days || {}, b = dipData.benchmarks, dh = b.dips_hold || {}, ix = b.indices || {};
-            const short = DIP_CORE_SHORT[v.core] + ' · ' + dipData.fills[v.fill].toLowerCase();
+            const short = DIP_CORE_SHORT[v.core] + ' · ' + DIP_FILL_NAME[v.fill].toLowerCase();
             document.getElementById('dip-bench-sub').textContent = `Strategy rows follow the selected variant (${short}). Buy-and-hold rows are the same for every variant.`;
             const rows = [
                 { name: 'Strategy (selected)', strong: true, buys: s.buys, ret: s.avg_return_per_trade, win: s.win_rate, pnl: s.total_pnl, x: s.xirr_all, s0: s.sharpe_rf0, s6: s['sharpe_rf6.5'], dd: s.max_drawdown,

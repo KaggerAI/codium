@@ -1,21 +1,14 @@
 {
   "success": true,
-  "ran_at": "2026-12-06 22:29:35 IST",
+  "ran_at": "2026-12-14 10:01:05 IST",
   "dry_run": false,
-  "sitemap_entries": 5985,
-  "rows_before": 6178,
-  "rows_after": 6179,
-  "added": 1,
-  "added_tickers": [
-    "AIRPRO"
-  ],
-  "updated": 1,
-  "updates": [
-    {
-      "trendlyne_id": "1095",
-      "Ticker": "ROML -> RAJCC"
-    }
-  ],
+  "sitemap_entries": 6004,
+  "rows_before": 6197,
+  "rows_after": 6197,
+  "added": 0,
+  "added_tickers": [],
+  "updated": 0,
+  "updates": [],
   "ambiguous": [
     {
       "trendlyne_id": "4596",
@@ -109,6 +102,13 @@
       "sitemap_name": "Rnit Ai Solutions Ltd"
     },
     {
+      "trendlyne_id": "87872",
+      "ticker": "AMJUMBO",
+      "name": "A And M Jumbo Bags Ltd",
+      "sitemap_ticker": "PARAMPARA",
+      "sitemap_name": "Parampara Dairy Delights Ltd"
+    },
+    {
       "trendlyne_id": "113089",
       "ticker": "542057",
       "name": "Bcpl Railway Infrastructure Ltd",
@@ -181,5 +181,5 @@
   ],
   "conflicts": [],
   "error": null,
-  "duration_seconds": 0.9
+  "duration_seconds": 0.4
 }

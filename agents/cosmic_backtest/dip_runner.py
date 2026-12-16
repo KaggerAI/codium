@@ -43,12 +43,12 @@ HS = 0.0005
 RF = 0.065
 START = pd.Timestamp("2008-01-01")
 CORES = {
-    "all_separate": {"label": "All calls, separate buckets", "confs": ("HIGH CONFIDENCE", "MEDIUM CONFIDENCE"), "cap": False},
-    "high_separate": {"label": "HIGH only, separate buckets", "confs": ("HIGH CONFIDENCE",), "cap": False},
-    "all_cap1L": {"label": "All calls, max Rs 1 lakh per sector per day", "confs": ("HIGH CONFIDENCE", "MEDIUM CONFIDENCE"), "cap": True},
-    "high_cap1L": {"label": "HIGH only, max Rs 1 lakh per sector per day", "confs": ("HIGH CONFIDENCE",), "cap": True},
+    "all_separate": {"label": "Flat Rs 1L · HIGH + MEDIUM calls · one buy per call", "confs": ("HIGH CONFIDENCE", "MEDIUM CONFIDENCE"), "cap": False},
+    "high_separate": {"label": "Flat Rs 1L · HIGH calls · one buy per call", "confs": ("HIGH CONFIDENCE",), "cap": False},
+    "all_cap1L": {"label": "Flat Rs 1L · HIGH + MEDIUM calls · one buy per index a day", "confs": ("HIGH CONFIDENCE", "MEDIUM CONFIDENCE"), "cap": True},
+    "high_cap1L": {"label": "Flat Rs 1L · HIGH calls · one buy per index a day", "confs": ("HIGH CONFIDENCE",), "cap": True},
 }
-FILLS = {"close": "Same-day close", "nextopen": "Next-day open", "next": "Next-day close"}
+FILLS = {"close": "Same close", "nextopen": "Next open", "next": "Next close"}
 
 
 # ---------------------------------------------------------------------------
@@ -429,7 +429,7 @@ def run_variant(args):
 
     return {
         "id": "%s__%s" % (core, fill), "core": core, "fill": fill,
-        "label": "%s - %s" % (cfg["label"], FILLS[fill]),
+        "label": "%s · buys %s" % (cfg["label"], FILLS[fill].lower()),
         "stats": stats, "random": random,
         "everydip": {"avg_return": ev_avg, "stats": ev_stats},
         "same_days": {k: {kk: vv for kk, vv in v.items() if not kk.startswith("curve")} for k, v in same.items()},
