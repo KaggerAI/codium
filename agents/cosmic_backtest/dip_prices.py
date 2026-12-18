@@ -9,12 +9,17 @@ Cached as CSV under data/cosmic_backtest/tv_index/<TICKER>.csv. A cached file is
 `refresh=True`. A fresh tvDatafeed connection often fails its first call (known quirk), so each
 download retries with a new connection.
 
+During market hours TradingView serves the session in progress as today's daily bar, with the latest
+price as its close. A download before CLOSE_FINAL IST drops that bar, so a run then stops at the
+previous close instead of reading a part-day price as a close.
+
 Usage:
     venv\\Scripts\\python.exe -m agents.cosmic_backtest.dip_prices          # fetch what is missing
     venv\\Scripts\\python.exe -m agents.cosmic_backtest.dip_prices --refresh
 """
 
 import argparse
+import datetime
 import os
 import sys
 import time
@@ -32,6 +37,31 @@ TV_INDICES = (
 )
 
 N_BARS = 5000          # tvDatafeed's per-request cap; ~20 years of daily bars
+CLOSE_FINAL = (16, 0)  # IST. NSE closes at 15:30; a bar dated today is kept only from this time on
+
+
+def to_ist(ts=None):
+    """A Unix timestamp (default: now) as a naive IST datetime. The Azure server clock is UTC."""
+    t = datetime.datetime.fromtimestamp(time.time() if ts is None else ts, datetime.timezone.utc)
+    return t.replace(tzinfo=None) + datetime.timedelta(hours=5, minutes=30)
+
+
+def drop_unfinished(df, now=None):
+    """`df` without bars whose close is not final yet: before CLOSE_FINAL IST, today's bar (and any later one)."""
+    now = now or to_ist()
+    if (now.hour, now.minute) >= CLOSE_FINAL:
+        return df
+    return df[df.index < pd.Timestamp(now.date())]
+
+
+def last_final_close(now=None):
+    """When the latest weekday close became final: CLOSE_FINAL IST on the most recent weekday, at or before now.
+    A cache written before this misses that close (NSE holidays aside)."""
+    now = now or to_ist()
+    t = now.replace(hour=CLOSE_FINAL[0], minute=CLOSE_FINAL[1], second=0, microsecond=0)
+    while t > now or t.weekday() >= 5:
+        t -= datetime.timedelta(days=1)
+    return t
 
 
 def cache_dir():
@@ -83,6 +113,13 @@ def fetch_all(refresh=False, log=print, tickers=TV_INDICES):
         # TradingView stamps daily bars with the session open time (09:15 IST); keep the date only.
         df.index = pd.to_datetime(df.index).normalize()
         df = df[~df.index.duplicated(keep="last")].sort_index()
+        n = len(df)
+        df = drop_unfinished(df)
+        if len(df) < n:
+            log("%s: dropped today's bar, the session's close is not final until %02d:%02d IST" % ((t,) + CLOSE_FINAL))
+        if not len(df):
+            log("NO DATA for %s" % t)
+            continue
         df[["open", "high", "low", "close"]].to_csv(_path(t), index_label="Date")
         out[t] = len(df)
         log("%-20s %5d bars  %s .. %s" % (t, len(df), df.index[0].date(), df.index[-1].date()))

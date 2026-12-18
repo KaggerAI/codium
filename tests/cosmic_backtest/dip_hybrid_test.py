@@ -19,6 +19,10 @@ def test_hybrid_only_applies_to_scaled():
         if spec["kind"] != "account":
             continue
         cfg = spec["cfg"]
+        if "parts" in cfg:   # one account, several rule sets: each is one of the strategies here, unchanged
+            by_id = {s["id"]: s["cfg"] for s in live.STRATEGIES if s["kind"] == "account"}
+            assert cfg["parts"] == [by_id[i] for i in spec["parts"]]
+            continue
         if spec["id"] in ("blended", "wide"):
             assert cfg["sizing"] == "hybrid"
             assert spec["frozen_on"] == "2026-12-14"

@@ -1,14 +1,41 @@
 {
   "success": true,
-  "ran_at": "2026-12-14 10:01:05 IST",
+  "ran_at": "2026-12-16 09:55:44 IST",
   "dry_run": false,
-  "sitemap_entries": 6004,
+  "sitemap_entries": 6008,
   "rows_before": 6197,
-  "rows_after": 6197,
-  "added": 0,
-  "added_tickers": [],
-  "updated": 0,
-  "updates": [],
+  "rows_after": 6202,
+  "added": 5,
+  "added_tickers": [
+    "PBFL",
+    "890247",
+    "CARLINDIA",
+    "16130035",
+    "17420017"
+  ],
+  "updated": 5,
+  "updates": [
+    {
+      "trendlyne_id": "3041",
+      "Stock Name": "Gayatri Bioorganics Ltd -> Anant Bioorganics Ltd"
+    },
+    {
+      "trendlyne_id": "3748149",
+      "Ticker": "16530410 -> SILLVERTON"
+    },
+    {
+      "trendlyne_id": "3748558",
+      "Ticker": "14095881 -> SVATANTRA"
+    },
+    {
+      "trendlyne_id": "3749263",
+      "Ticker": "12542167 -> UJINPHARMA"
+    },
+    {
+      "trendlyne_id": "3749264",
+      "Ticker": "16620803 -> HOTELPOLO"
+    }
+  ],
   "ambiguous": [
     {
       "trendlyne_id": "4596",
@@ -102,6 +129,13 @@
       "sitemap_name": "Rnit Ai Solutions Ltd"
     },
     {
+      "trendlyne_id": "87738",
+      "ticker": "DRL",
+      "name": "Dhanuka Realty Ltd",
+      "sitemap_ticker": "DIRL",
+      "sitemap_name": "Dhanuka Infra Realty Ltd"
+    },
+    {
       "trendlyne_id": "87872",
       "ticker": "AMJUMBO",
       "name": "A And M Jumbo Bags Ltd",
@@ -181,5 +215,5 @@
   ],
   "conflicts": [],
   "error": null,
-  "duration_seconds": 0.4
+  "duration_seconds": 0.9
 }

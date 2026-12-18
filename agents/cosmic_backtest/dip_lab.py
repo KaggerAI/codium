@@ -109,6 +109,15 @@ CALLSTART_STRATEGY = {"entry": "call_start", "hold": 182, "conf": "all", "min_wl
                       "prop": 0, "sec_cap": 0.25, "gross_cap": 1.0, "voltarget": True, "amp": "none",
                       "universe": OTHER6}
 
+# "Scaled + 6-month calls and Other sectors, one account" (2026-12-18, at the user's request): WIDE and CALLSTART, both
+# unchanged, run on the same Rs 1 crore account (see simulate: shared cash, per-index caps on combined holdings, Hybrid
+# on WIDE's own holdings, WIDE buys first on the same open). CALLSTART is ~80% in cash, so on the same money it works
+# the idle cash instead of diluting WIDE. Full period: CAGR 20.4%, Sharpe 0.97, vol 13.6%, max DD -29.2% (Mar 2009),
+# 52% invested (97%+ on about a tenth of days, when cash runs short), halves 0.88 / 1.08. Splitting the money between two accounts instead
+# gives less CAGR (70/30: 16.0%, 0.98, -19.2%); Hybrid on the whole account's invested share is worse (19.8%, 0.88, -31%).
+# Balanced + Other sectors the same way: 17.7%, 0.90, -20.3%.
+COMBO_WIDE_OTHER = {"parts": [WIDE_STRATEGY, CALLSTART_STRATEGY]}
+
 
 def lab_dir():
     from agents.cosmic_backtest.prices import data_dir
@@ -338,16 +347,13 @@ def base_fraction(cfg, invested):
     return frac
 
 
-def simulate(data, cfg, end_t=None, events=None, record=False):
-    """Daily account value as a multiple of starting capital (1.0 at START). Returns dict of series/arrays."""
+def _plan(data, cfg, events=None):
+    """One rule set's buys: the selected events, their size multipliers and exits."""
     E = events_for(data, cfg) if events is None else events
     uni = ETF17 if cfg.get("universe") == "etf17" else cfg.get("universe")
     if uni is not None and len(uni) and isinstance(uni[0], str):   # index names -> columns
         cfg = dict(cfg, universe=[data["names"].index(x) for x in uni])
     S, mult = select(E, cfg)
-    C, O = data["C"], data["O"]
-    T = len(data["cal"]) if end_t is None else end_t
-    t0 = data["first_t"]
     stop = cfg.get("stop")
     if stop is None:
         ex_t, ex_open = S["exit"].values, np.zeros(len(S), dtype=bool)
@@ -355,8 +361,33 @@ def simulate(data, cfg, end_t=None, events=None, record=False):
         key = int(-stop * 100)
         ex_t, ex_open = S["exit_s%d" % key].values, S["exitopen_s%d" % key].values
     still_open = S["is_open"].values.astype(bool) & (ex_t == S["exit"].values)  # window not over at last day
-    sec_cap = cfg.get("sec_cap", 0.25)
-    gross_cap = cfg.get("gross_cap", 1.0)
+    return S, mult, np.asarray(ex_t), np.asarray(ex_open, dtype=bool), still_open
+
+
+def simulate(data, cfg, end_t=None, events=None, record=False):
+    """
+    Daily account value as a multiple of starting capital (1.0 at START). Returns dict of series/arrays.
+    cfg may be {"parts": [cfg_a, cfg_b, ...]} (COMBO_*): one account running several rule sets. Each part sizes its
+    buys on the whole account and they share the cash; a per-index cap counts every part's holdings in that index;
+    Hybrid sizing reads the part's own holdings as a share of the account. On the same open an earlier part buys
+    first. `events` is then a list with one entry (or None) per part.
+    """
+    parts = cfg.get("parts") or [cfg]
+    K = len(parts)
+    evs = (list(events) if events is not None else [None] * K) if cfg.get("parts") else [events]
+    plans = [_plan(data, p, e) for p, e in zip(parts, evs)]
+    if K == 1:
+        S, mult, ex_t, ex_open, still_open = plans[0]
+        part = np.zeros(len(S), dtype=int)
+    else:
+        S = pd.concat([pl[0] for pl in plans], ignore_index=True)
+        mult, ex_t, ex_open, still_open = (np.concatenate([pl[j] for pl in plans]) for j in range(1, 5))
+        part = np.concatenate([np.full(len(pl[0]), k, dtype=int) for k, pl in enumerate(plans)])
+    C, O = data["C"], data["O"]
+    T = len(data["cal"]) if end_t is None else end_t
+    t0 = data["first_t"]
+    sec_cap = [p.get("sec_cap", 0.25) for p in parts]
+    gross_cap = [p.get("gross_cap", 1.0) for p in parts]
     buy_cost, sell_cost = ds.cost_model(HS)
     b_rate = buy_cost(1.0)  # proportional part; buy cost has no fixed fee
 
@@ -365,13 +396,16 @@ def simulate(data, cfg, end_t=None, events=None, record=False):
         buys_by_t.setdefault(int(f), []).append(n)
     cols = S["col"].values
     units = np.zeros(C.shape[1])
+    sleeve = np.zeros((K, C.shape[1])) if K > 1 else None   # each part's own units (a combo's Hybrid input)
     pos_units = np.zeros(len(S))
     sells_open, sells_close = {}, {}
     capital = float(cfg.get("capital", CAPITAL))   # rupees: the DP charge per sell is a fixed Rs 15.34
     cash, eq = capital, np.full(T, np.nan)
     eq[:t0] = capital
     expo = np.zeros(T)
+    part_expo = np.zeros((K, T)) if K > 1 else expo[None, :]
     n_buys = 0
+    n_buys_part = [0] * K
     trades = {} if record else None
     prev_close = np.nan_to_num(C[t0 - 1])
     turnover = 0.0
@@ -385,28 +419,33 @@ def simulate(data, cfg, end_t=None, events=None, record=False):
             g = pos_units[n] * opn[cols[n]]
             cash += g - sell_cost(g)
             units[cols[n]] -= pos_units[n]
+            if K > 1:
+                sleeve[part[n], cols[n]] -= pos_units[n]
             turnover += g
             if record:
                 trades[n]["exit_t"], trades[n]["proceeds"] = t, g - sell_cost(g)
         # buys at the open, sized on the previous close
         if t in buys_by_t:
             # Neither opening stops nor earlier orders in this batch change the sizing input.
-            f_frac = base_fraction(cfg, expo[t - 1])
+            f_frac = [base_fraction(p, part_expo[k, t - 1]) for k, p in enumerate(parts)]
             equity = cash + float(units @ prev_close)
             for n in buys_by_t[t]:
-                c = cols[n]
-                amt = f_frac * mult[n] * equity
+                c, k = cols[n], part[n]
+                amt = f_frac[k] * mult[n] * equity
                 held_sec = units[c] * prev_close[c]
                 held_all = float(units @ prev_close)
-                amt = min(amt, sec_cap * equity - held_sec, gross_cap * equity - held_all, cash / (1 + b_rate))
-                if amt < 0.2 * f_frac * equity:
+                amt = min(amt, sec_cap[k] * equity - held_sec, gross_cap[k] * equity - held_all, cash / (1 + b_rate))
+                if amt < 0.2 * f_frac[k] * equity:
                     continue
                 px = opn[c]
                 u = amt / px
                 cash -= amt * (1 + b_rate)
                 units[c] += u
+                if K > 1:
+                    sleeve[k, c] += u
                 pos_units[n] = u
                 n_buys += 1
+                n_buys_part[k] += 1
                 turnover += amt
                 et = int(ex_t[n])
                 if still_open[n] or et >= T:
@@ -417,21 +456,26 @@ def simulate(data, cfg, end_t=None, events=None, record=False):
                     sells_close.setdefault(et, []).append(n)
                 if record:
                     trades[n] = {"n": n, "col": c, "fill_t": t, "amt": amt, "px": px, "exit_t": None, "proceeds": None,
-                                 "wlen": int(S["wlen"].values[n]), "mult": float(mult[n])}
+                                 "wlen": int(S["wlen"].values[n]), "mult": float(mult[n]), "part": int(k)}
         # window-end exits at the close
         for n in sells_close.pop(t, ()):
             g = pos_units[n] * close[cols[n]]
             cash += g - sell_cost(g)
             units[cols[n]] -= pos_units[n]
+            if K > 1:
+                sleeve[part[n], cols[n]] -= pos_units[n]
             turnover += g
             if record:
                 trades[n]["exit_t"], trades[n]["proceeds"] = t, g - sell_cost(g)
         inv = float(units @ close)
         eq[t] = cash + inv
         expo[t] = inv / eq[t] if eq[t] > 0 else 0.0
+        if K > 1:
+            part_expo[:, t] = (sleeve @ close) / eq[t] if eq[t] > 0 else 0.0
         prev_close = close
     out = {"equity": eq / capital, "n_buys": n_buys, "turnover": turnover / capital,
-           "exposure": float(expo[t0:T].mean()), "exposure_series": expo}
+           "exposure": float(expo[t0:T].mean()), "exposure_series": expo,
+           "n_buys_part": n_buys_part, "part_exposure": part_expo}
     if record:
         out["trades"] = [trades[k] for k in sorted(trades)]
         out["selected"] = S

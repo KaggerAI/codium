@@ -1038,7 +1038,7 @@
                 </p>
                 <div class="flex flex-wrap items-center gap-3 mb-2">
                     <span class="text-sm text-slate-400">Strategy</span>
-                    <div class="dip-seg" id="dx-seg"><button data-v="lakh" class="on">Flat ₹1L per dip (12 variants)</button><button data-v="core">Selective</button><button data-v="blended">Scaled</button><button data-v="wide">Scaled + 6-month calls</button><button data-v="balanced15">Balanced 1.5%, ticket grows</button><button data-v="callstart6">Other sectors, call start</button></div>
+                    <div class="dip-seg" id="dx-seg"><button data-v="lakh" class="on">Flat ₹1L per dip (12 variants)</button><button data-v="core">Selective</button><button data-v="blended">Scaled</button><button data-v="wide">Scaled + 6-month calls</button><button data-v="balanced15">Balanced 1.5%, ticket grows</button><button data-v="callstart6">Other sectors, call start</button><button data-v="wide_other">Scaled + 6-month and Other sectors</button></div>
                 </div>
                 <p id="dx-intro" class="text-sm text-slate-300 mb-5"></p>
                 <div id="dx-lakh">
@@ -1100,8 +1100,8 @@
                         </div>
                     </div>
                     <p class="text-xs text-slate-500 mb-4">A fixed ₹1 crore account: idle cash earns 6.5% in a liquid fund, buys fill at the next open. Selective and both Scaled strategies trade only the 17 indices picked on 5 Dec as having a liquid ETF
-                        (a 13 Dec recheck found 6 more, left out to keep the rules frozen); Balanced may trade any of the 37, and in practice trades 7, all with a liquid ETF. Other sectors trades Auto, FMCG, Realty, Energy, Oil &amp; Gas and Defence, which none of the others trade.
-                        Selective was frozen on 5 Dec 2026. Both Scaled strategies switched to Hybrid sizing on 14 Dec, when Balanced moved to 365 days and Other sectors was added. Updates at 6:30 PM IST every weekday together with the live tab.</p>
+                        (a 13 Dec recheck found 6 more, left out to keep the rules frozen); Balanced may trade any of the 37, and in practice trades 7, all with a liquid ETF. Other sectors trades Auto, FMCG, Realty, Energy, Oil &amp; Gas and Defence, which none of the others trade. Scaled + 6-month and Other sectors runs both of those rule sets on one account.
+                        Selective was frozen on 5 Dec 2026. Both Scaled strategies switched to Hybrid sizing on 14 Dec, when Balanced moved to 365 days and Other sectors was added; the one-account pair was added on 18 Dec. Updates at 6:30 PM IST every weekday together with the live tab.</p>
                     <div id="st-msg" class="text-sm mb-3"></div>
                     <div id="st-active" class="hidden mb-5 p-4 rounded-lg border border-blue-500/40 bg-blue-500/10">
                         <div class="flex justify-between text-sm mb-2"><span class="st-active-msg">Starting…</span><span class="st-active-pct">0%</span></div>
@@ -2883,7 +2883,7 @@
         // strategies from here, never from the stored label. Ids stay fixed: the forward-test log is keyed on them.
         const STRAT_NAMES = {
             core: 'Selective', blended: 'Scaled', wide: 'Scaled + 6-month calls', balanced15: 'Balanced, 1.5% trigger, ticket grows',
-            callstart6: 'Other sectors: buy when a 6-month call starts',
+            callstart6: 'Other sectors: buy when a 6-month call starts', wide_other: 'Scaled + 6-month calls and Other sectors, one account',
             all_separate: 'HIGH + MEDIUM calls · one buy per call', high_separate: 'HIGH calls · one buy per call',
             all_cap1L: 'HIGH + MEDIUM calls · one buy per index a day', high_cap1L: 'HIGH calls · one buy per index a day'
         };
@@ -2935,6 +2935,7 @@
             { key: 'wide', label: STRAT_NAMES.wide, slot: 5, style: 'solid' },
             { key: 'balanced15', label: STRAT_NAMES.balanced15, slot: 7, style: 'solid' },
             { key: 'callstart6', label: STRAT_NAMES.callstart6, slot: 6, style: 'solid' },
+            { key: 'wide_other', label: STRAT_NAMES.wide_other, slot: 8, style: 'solid' },
             { key: 'nifty50', label: 'Nifty 50 buy & hold', slot: 3, style: 'dash' },
             { key: 'nifty500', label: 'Nifty 500 buy & hold', slot: 4, style: 'dot' },
         ];
@@ -2945,6 +2946,7 @@
             wide: 'Uses Scaled’s Hybrid sizing, with a base of 1.5% to 3% as exposure moves from 20% to 40%. Calls lasting 32–200 days, including six-month calls, buy at half the long-call size.',
             balanced15: 'The Flat ₹1 lakh “Balanced” rule run as an account: only calls with windows of a year or more (365+ days), on all 37 indices, buying every 1.5%+ dip at 0.21% of the account, growing with the fall up to 6×. No market filter, no stop, no sector limit. Added 13 Dec 2026; the minimum window moved from 400 to 365 days on 14 Dec, so its forward test starts then.',
             callstart6: 'For the sectors the others never trade (Auto, FMCG, Realty, Energy, Oil & Gas, Defence), which only get 6-month calls. No dip needed: buys the sector at the open after a 32+ day bullish call starts, 10% of the account scaled by volatility (25% cap per sector), and sells 182 days later. No stop, no market filter. Small and steady: about 80% in cash on average. Added 14 Dec 2026.',
+            wide_other: 'Scaled + 6-month calls and Other sectors on one ₹1 crore account, each exactly as on its own tab. Both size their buys on the whole account and share the cash, so Other sectors puts the idle cash to work; Scaled’s Hybrid base reads only Scaled’s own holdings. About half invested on average, fully invested on about a tenth of days. Added 18 Dec 2026.',
             lakh: 'Buys a flat ₹1 lakh of the index on every 1%+ fall inside any bullish Cosmic window and sells at the window’s end. No market filter and no stop, so it trades all the time and needs a lot of capital: the backtest peaked at several crore in open lots.'
         };
 
@@ -2957,7 +2959,10 @@
         function stMsg(t, bad) {
             ['st-msg', 'lv-msg'].forEach(id => { const m = document.getElementById(id); m.className = 'text-sm mb-3 ' + (bad ? 'text-red-400' : 'text-slate-400'); m.textContent = t || ''; });
         }
-        function stPlain(s) { return !!(s && s.cfg && (s.cfg.regime || 'none') === 'none' && (s.cfg.mom || 'none') === 'none'); }
+        function stPlain(s) { return !!(s && s.cfg && !s.cfg.parts && (s.cfg.regime || 'none') === 'none' && (s.cfg.mom || 'none') === 'none'); }
+        // A combo runs several rule sets on one account: cfg.parts, and each trade / lot / signal part names its rule set's id
+        function stCombo(s) { return !!(s && s.cfg && s.cfg.parts); }
+        const ST_PART_SHORT = { wide: 'Scaled + 6m', callstart6: 'Other sectors' };
         function stSize(x) { return dipPct(x, x != null && Math.abs(x) < 0.01 ? 2 : 1); }
         // ETFs per index from the 13 Dec 2026 recheck (dip_live.ETFS): [{symbol, amc, cr}], cr = median Rs crore traded a day
         function stEtfList(index) { return (stData && stData.etfs && stData.etfs[index]) || []; }
@@ -3061,6 +3066,11 @@
             empty.classList.add('hidden'); body.classList.remove('hidden');
             document.getElementById('st-asof').textContent = stAsof();
             const selected = stStrat();
+            if (!selected) {
+                body.classList.add('hidden'); empty.classList.remove('hidden');
+                empty.innerHTML = 'No results for this strategy yet. Press <strong>Update to latest close</strong> to build them.';
+                return;
+            }
             document.getElementById('st-desc').textContent = ['blended', 'wide'].includes(stSel) && selected?.cfg?.sizing !== 'hybrid'
                 ? 'These cached results predate Hybrid sizing. Update to latest close to recalculate them.' : '';
             stRenderCards(); stRenderChart(); stRenderYears(); stRenderRules(); stRenderTrades();
@@ -3117,7 +3127,7 @@
         function stRenderChart() {
             if (!stData || dxSel === 'lakh') return;
             const core = stStrat('core'), dates = core.curves.dates, data = { nifty50: core.curves.nifty50, nifty500: core.curves.nifty500 };
-            ['core', 'blended', 'wide', 'balanced15', 'callstart6'].forEach(k => { const x = stStrat(k); data[k] = x ? x.curves.strategy : null; });
+            ['core', 'blended', 'wide', 'balanced15', 'callstart6', 'wide_other'].forEach(k => { const x = stStrat(k); data[k] = x ? x.curves.strategy : null; });
             const series = ST_SERIES.filter(x => data[x.key]);
             document.getElementById('st-legend').innerHTML = series.map(x => {
                 const on = !stHidden.has(x.key), strong = x.key === stSel;
@@ -3169,7 +3179,7 @@
         window.addEventListener('kagger:themechange', () => { if (stData) setTimeout(stRenderChart, 50); });
 
         function stRenderYears() {
-            const c = stStrat('core'), ks = ['core', 'blended', 'wide', 'balanced15', 'callstart6'].filter(k => stStrat(k)), by = {};
+            const c = stStrat('core'), ks = ['core', 'blended', 'wide', 'balanced15', 'callstart6', 'wide_other'].filter(k => stStrat(k)), by = {};
             ks.forEach(k => { by[k] = {}; stStrat(k).years.forEach(y => by[k][y.year] = y.strategy); });
             const sel = k => k === stSel ? 'font-semibold text-slate-100' : '';
             const cell = (x, k) => `<span class="${sel(k)} ${stTone(x)}">${dipPct(x)}</span>`;
@@ -3199,15 +3209,16 @@
             document.getElementById('st-rules').innerHTML = stRulesHtml(s.rules);
             const best = s.nocosmic.slice().sort((a, b) => b.sharpe - a.sharpe)[0], start = stStart(s);
             const rank = !pl ? 'The random-timing control was not run in this update.'
-                : `Moving ${start ? 'each sector’s call starts' : 'the same call windows'} to random dates ${pl.draws} times gives a median Sharpe of ${dipNum(pl.median)} (95th percentile ${dipNum(pl.p95)}).
+                : `Moving ${stCombo(s) ? 'both rule sets’ calls (windows and call starts)' : start ? 'each sector’s call starts' : 'the same call windows'} to random dates ${pl.draws} times gives a median Sharpe of ${dipNum(pl.median)} (95th percentile ${dipNum(pl.p95)}).
                    The real timing, at ${dipNum(s.metrics.sharpe)}, beats ${dipPct(pl.percentile / 100, 1)} of them.`;
             const picked = s.id === 'balanced15' ? 'Picked on the full 2008–2026 period as the best of many Flat ₹1 lakh sizing rules; its buy size comes from the fixed-ticket rule’s peak capital, which is hindsight.'
                 : s.cfg?.sizing === 'hybrid' ? `Hybrid sizing was selected after comparing sizing rules on 2008–2026 data. Forward results start after ${stDate(s.forward.from)}.`
+                : stCombo(s) ? 'Both rule sets are unchanged from 14 Dec 2026; running them on one account was chosen on 18 Dec 2026 over Balanced 1.5% with Other sectors (CAGR 17.7%, Sharpe 0.90, worst fall −20%) and over splitting the money between two accounts (70/30: 16.0%, 0.98, −19%). Same 2008–2026 data, so it needs the forward test.'
                 : start ? 'Picked on 14 Dec 2026 on the full 2008–2026 period from about 35,000 setups (dip buys and call starts), from a flat neighbourhood: each half of the period gave Sharpe 0.61 and 1.05, and allowing for the number of setups tried the chance its edge is real is about 85%. Only 74 buys, and Defence (traded since 2022) carries a lot of it.'
                 : 'Selected on the full 2008–2026 period from about 100,000 setups, picked from a flat neighbourhood.';
             document.getElementById('st-robust').innerHTML =
                 `<p class="mb-2">${rank}</p>
-                 <p class="mb-2">${start ? 'Same sectors and sizing without Cosmic calls (buy every 1.5%+ dip, hold a fixed period)' : 'Same filters and sizing without Cosmic calls (buy every qualifying dip, hold a fixed period)'}: the best hold reaches Sharpe
+                 <p class="mb-2">${stCombo(s) ? 'Both rule sets on one account without Cosmic calls (Scaled’s filters and sizing on every 1.5%+ dip; Other sectors buying every 1.5%+ dip in its sectors), each buy held a fixed period' : start ? 'Same sectors and sizing without Cosmic calls (buy every 1.5%+ dip, hold a fixed period)' : 'Same filters and sizing without Cosmic calls (buy every qualifying dip, hold a fixed period)'}: the best hold reaches Sharpe
                     ${dipNum(best.sharpe)} (${best.hold} days, max drawdown ${dipPct(best.max_dd)}).</p>
                  ${stTable(['Hold', 'Buys', 'Sharpe', 'CAGR', 'Max DD'], s.nocosmic.map(n => [n.hold + ' d', dipInt(n.buys), dipNum(n.sharpe), dipPct(n.cagr), dipPct(n.max_dd)]), [0, 1, 1, 1, 1])}
                  <p class="text-xs text-slate-500 mt-3">${picked} Index prices stand in for ETFs
@@ -3218,20 +3229,29 @@
         // mode: 'core' (no size column), 'mult' (size grows with the fall only), 'tier' (full or quarter size),
         // 'start' (bought when a call starts, no dip: the third column is the call's first day, the fifth the volatility multiplier)
         function stStart(s) { return !!(s && s.cfg && s.cfg.entry === 'call_start'); }
-        function stMode(s) { return s.id === 'core' ? 'core' : stStart(s) ? 'start' : stPlain(s) ? 'mult' : 'tier'; }
+        function stMode(s) { return s.id === 'core' ? 'core' : stCombo(s) ? 'combo' : stStart(s) ? 'start' : stPlain(s) ? 'mult' : 'tier'; }
+        // combo: a rule-set column, then the dip or the call's start, and the size rule of that buy's rule set
+        function stComboTradeCells(x) {
+            return [`<span class="text-slate-400">${escapeHtml(ST_PART_SHORT[x.rules] || x.rules || '')}</span>`,
+                x.call_start ? `<span class="text-slate-400">call started</span> ${stDate(x.dip_day)}` : dipPct(x.dip, 1), stSize(x.size_pct),
+                x.call_start ? `Volatility ${dipNum(x.mult, 1)}×`
+                    : (x.full_size ? 'Full' : 'Quarter') + (x.short_call ? ' × ½ (shorter call)' : '')
+                      + (x.base_pct == null ? '' : `<div class="text-xs text-slate-400">${dipPct(x.base_pct, 2)} base at ${dipPct(x.invested_before, 2)} Scaled holdings</div>`)];
+        }
         function stAcctTradeRows(list, mode) {
             return list.map(x => [stDate(x.fill_day) + (x.forward ? ' <span class="text-emerald-400 text-xs">live</span>' : ''),
-                `${escapeHtml(dipName(x.index))} ${stEtf(x.etf, x.index)}`, mode === 'start' ? stDate(x.dip_day) : dipPct(x.dip, 1), stSize(x.size_pct)]
+                `${escapeHtml(dipName(x.index))} ${stEtf(x.etf, x.index)}`].concat(mode === 'combo' ? stComboTradeCells(x) : [mode === 'start' ? stDate(x.dip_day) : dipPct(x.dip, 1), stSize(x.size_pct)]
                 .concat(mode === 'core' ? [] : [mode === 'mult' || mode === 'start' ? dipNum(x.mult, 1) + '×' : (x.full_size ? 'Full' : 'Quarter') + (x.short_call ? ' × ½ (shorter call)' : '')
-                    + (x.base_pct == null ? '' : `<div class="text-xs text-slate-400">${dipPct(x.base_pct, 2)} base at ${dipPct(x.invested_before, 2)} invested</div>`)])
+                    + (x.base_pct == null ? '' : `<div class="text-xs text-slate-400">${dipPct(x.base_pct, 2)} base at ${dipPct(x.invested_before, 2)} invested</div>`)]))
                 .concat([x.exit_day ? stDate(x.exit_day) : '<span class="text-slate-500">open</span>', escapeHtml(x.exit_reason), dipInt(x.hold_days),
                     `<span class="${stTone(x.ret)}">${dipPct(x.ret)}</span>`, `<span class="text-slate-400">${escapeHtml(x.driver || '')} · ${dipInt(x.window_days)} d window</span>`]));
         }
         function stAcctTradeHead(mode) {
+            if (mode === 'combo') return ['Bought', 'Index (ETF)', 'Rules', 'Dip or call', 'Size', 'Size rule', 'Sold', 'Why', 'Days', 'Return', 'Call'];
             return ['Bought', 'Index (ETF)', mode === 'start' ? 'Call started' : 'Dip', 'Size'].concat(mode === 'core' ? [] : [mode === 'mult' ? 'Size (× base)' : mode === 'start' ? 'Volatility ×' : 'Size rule'])
                 .concat(['Sold', 'Why', 'Days', 'Return', 'Call']);
         }
-        function stAcctTradeRight(mode) { return [0, 0, mode === 'start' ? 0 : 1, 1].concat(mode === 'core' ? [] : [mode === 'tier' ? 0 : 1]).concat([0, 0, 1, 1, 0]); }
+        function stAcctTradeRight(mode) { if (mode === 'combo') return [0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0]; return [0, 0, mode === 'start' ? 0 : 1, 1].concat(mode === 'core' ? [] : [mode === 'tier' ? 0 : 1]).concat([0, 0, 1, 1, 0]); }
 
         function stRenderTrades() {
             const s = stStrat(), mode = stMode(s), t = s.trades.slice().reverse(), shown = stShowAll ? t : t.slice(0, 40);
@@ -3280,23 +3300,39 @@
 
         function lvRenderSignal() {
             const s = lvStrat(); if (!s) return;
-            const sig = s.signal, size = lvSize(), acct = s.kind === 'account', core = s.id === 'core', start = stStart(s), plain = acct && !start && stPlain(s);
+            document.getElementById('lv-signal').innerHTML = stCombo(s) ? lvComboSignalHtml(s) : lvSignalHtml(s, s.signal, false);
+        }
+        // One account, several rule sets: the dates and the account once, then each rule set's orders in buying order
+        function lvComboSignalHtml(s) {
+            const sig = s.signal, size = lvSize(), first = sig.parts[0] && STRAT_NAMES[sig.parts[0].rules];
+            const head = `From the close on <strong>${stDate(sig.as_of)}</strong>, for the session on <strong>${stDate(sig.next_session)}</strong>.
+                The account closed ${dipPct(sig.invested, 2)} invested and ${dipPct(sig.cash, 2)} in cash (about ${dipRs(sig.cash * size)}). Both rule sets size their buys on the whole account and share the cash; at the open ${escapeHtml(first || '')} buys first.`;
+            return `<p class="text-sm text-slate-300 mb-4">${head}</p>` + sig.parts.map((p, k) =>
+                `<div class="${k ? 'mt-5 pt-4 border-t border-slate-700' : ''}"><div class="text-sm font-semibold text-slate-100 mb-2">${escapeHtml(STRAT_NAMES[p.rules] || p.rules)}</div>
+                 ${lvSignalHtml({ id: p.rules, kind: 'account', cfg: s.cfg.parts[k], signal: p }, p, true)}</div>`).join('');
+        }
+        // part: one rule set of a combo account, whose dates and cash the combo says once
+        function lvSignalHtml(s, sig, part) {
+            const size = lvSize(), acct = s.kind === 'account', core = s.id === 'core', start = stStart(s), plain = acct && !start && stPlain(s);
             const rs = p => dipRs(p * size), lk = n => dipRs(n * size);
-            let head = `From the close on <strong>${stDate(sig.as_of)}</strong>, for the session on <strong>${stDate(sig.next_session)}</strong>.`;
-            if (sig.base_pct != null) {
+            const acctNow = part ? '' : ` The account is ${dipPct(sig.invested)} invested and ${dipPct(sig.cash)} in cash.`;
+            let head = part ? '' : `From the close on <strong>${stDate(sig.as_of)}</strong>, for the session on <strong>${stDate(sig.next_session)}</strong>.`;
+            if (sig.base_pct != null && part) {
+                head += ` Its own holdings closed at ${dipPct(sig.own_invested, 2)} of the account, so the <strong>Hybrid base is ${dipPct(sig.base_pct, 2)}</strong> (${rs(sig.base_pct)} for a 3% fall before adjustments). The minimum buy is ${dipPct(sig.min_buy_pct, 2)} (${rs(sig.min_buy_pct)}).`;
+            } else if (sig.base_pct != null) {
                 head += ` The paper account closed ${dipPct(sig.invested, 2)} invested and ${dipPct(sig.cash, 2)} in cash. The <strong>Hybrid base is ${dipPct(sig.base_pct, 2)}</strong> (${rs(sig.base_pct)} for a 3% fall before adjustments). The minimum buy is ${dipPct(sig.min_buy_pct, 2)} (${rs(sig.min_buy_pct)}).`;
             } else if (['blended', 'wide'].includes(s.id)) {
                 head += ' These cached signals predate Hybrid sizing. Update to latest close to recalculate them.';
             }
             if (start) {
-                head += ` No dip or market filter: a sector buys at the next open when a bullish call of ${dipInt(s.cfg.min_wlen)}+ days starts on it, and each buy is sold ${dipInt(s.cfg.hold)} days later. The account is ${dipPct(sig.invested)} invested and ${dipPct(sig.cash)} in cash.`;
+                head += ` No dip or market filter: a sector buys at the next open when a bullish call of ${dipInt(s.cfg.min_wlen)}+ days starts on it, and each buy is sold ${dipInt(s.cfg.hold)} days later.${acctNow}`;
             } else if (plain) {
-                head += ` No market filter: every ${dipPct(-s.cfg.dip, 1)}+ fall inside an open ${dipInt(s.cfg.min_wlen)}+ day window buys. The account is ${dipPct(sig.invested)} invested and ${dipPct(sig.cash)} in cash.`;
+                head += ` No market filter: every ${dipPct(-s.cfg.dip, 1)}+ fall inside an open ${dipInt(s.cfg.min_wlen)}+ day window buys.${acctNow}`;
             } else if (acct) {
                 head += ' ' + (sig.nifty_below_200dma
                     ? 'Nifty 50 is <strong class="text-emerald-400">below</strong> its 200-day average, so dips in lagging sectors buy full size.'
                     : `Nifty 50 is <strong class="text-slate-100">above</strong> its 200-day average, so ${core ? 'Selective buys nothing until it falls below' : 'dips buy a quarter size until it falls below'}.`)
-                    + (sig.base_pct != null ? '' : ` The account is ${dipPct(sig.invested)} invested and ${dipPct(sig.cash)} in cash.`);
+                    + (sig.base_pct != null ? '' : acctNow);
             } else {
                 head += ` ${dipInt(s.open.lots)} lots are open (${lk(s.open.cost / 1e5)} at cost).`;
             }
@@ -3344,7 +3380,7 @@
                 open.map(r => [`<strong>${escapeHtml(dipName(r.index))}</strong> ${stEtf(r.etf, r.index)}`, dipInt(r.windows),
                     `${stDate(r.window.end)} <span class="text-slate-500">${escapeHtml(r.window.driver || '')} · ${escapeHtml(r.window.confidence || '')}</span>`,
                     `<span class="${stTone(r.ret)}">${dipPct(r.ret, 2)}</span>`, `${stLvl(r.trigger_close)} <span class="text-slate-500">(−1.0%)</span>`, dipInt(r.held_lots)]), [0, 1, 0, 1, 1, 1]);
-            document.getElementById('lv-signal').innerHTML = `<p class="text-sm text-slate-300 mb-3">${head}</p>${list}${skipped}
+            return `<p class="text-sm text-slate-300 mb-3">${head}</p>${list}${skipped}
                 <div class="text-xs text-slate-400 mb-1">${start ? `Sectors with a bullish call of ${dipInt(s.cfg.min_wlen)}+ days open now. A sector buys only at the open after a new call’s first day; an open call doesn’t buy again.`
                     : 'Indices with an open bullish window. Trigger levels are index closes, not ETF prices.'}</div>${watch}`;
         }
@@ -3388,11 +3424,13 @@
             if (!pos.length) { el.innerHTML = `<p class="text-sm text-slate-500">None.${s.kind === 'account' ? ' The account is all in cash.' : ''}</p>`; return; }
             if (s.kind === 'account') {
                 const p2 = pos.slice().sort((a, b) => b.fill_day.localeCompare(a.fill_day)), tot = p2.reduce((a, p) => a + p.weight, 0);
+                const combo = stCombo(s);
                 el.innerHTML = `<p class="text-xs text-slate-400 mb-1">${p2.length} lots, ${dipPct(tot)} of the account (about ${dipRs(tot * size)} for your size).</p>` + stTable(
-                    ['Bought', 'Index (ETF)', 'Size at buy', 'Entry (index)', 'Return', 'Now in account', 'Stop below', stStart(s) ? 'Sell by' : 'Window ends'],
-                    p2.map(p => [stDate(p.fill_day), `${escapeHtml(dipName(p.index))} ${stEtf(p.etf, p.index)}`, stSize(p.size_pct), stLvl(p.entry),
+                    ['Bought', 'Index (ETF)'].concat(combo ? ['Rules'] : []).concat(['Size at buy', 'Entry (index)', 'Return', 'Now in account', 'Stop below', combo ? 'Sold by' : stStart(s) ? 'Sell by' : 'Window ends']),
+                    p2.map(p => [stDate(p.fill_day), `${escapeHtml(dipName(p.index))} ${stEtf(p.etf, p.index)}`].concat(combo ? [`<span class="text-slate-400">${escapeHtml(ST_PART_SHORT[p.rules] || p.rules || '')}</span>`] : []).concat([stSize(p.size_pct), stLvl(p.entry),
                         `<span class="${stTone(p.ret)}">${dipPct(p.ret)}</span>`, `${dipPct(p.weight, 2)} <span class="text-slate-500">${dipRs(p.weight * size)}</span>`,
-                        stLvl(p.stop_level), stDate(stStart(s) ? p.sell_by : p.window_end)]), [0, 0, 1, 1, 1, 1, 1, 0]);
+                        stLvl(p.stop_level), p.sell_by ? stDate(p.sell_by) : stDate(p.window_end) + (combo ? ' <span class="text-slate-500">(window end)</span>' : '')])),
+                    [0, 0].concat(combo ? [0] : []).concat([1, 1, 1, 1, 1, 0]));
                 return;
             }
             // Rs 1 lakh lots, grouped by index and call window
@@ -3435,8 +3473,8 @@
 
         function lvRenderLog() {
             const s = lvStrat(), rows = stLog.filter(r => r.strategy === lvSel), acct = s.kind === 'account';
-            const act = a => a.type === 'BUY' ? `BUY ${escapeHtml(a.etf || dipName(a.index))} ${acct ? stSize(a.size_pct) : a.lots + ' lot' + (a.lots > 1 ? 's' : '')}`
-                : `SELL ${escapeHtml(a.etf || dipName(a.index))} (${escapeHtml(a.why)})`;
+            const act = a => (a.type === 'BUY' ? `BUY ${escapeHtml(a.etf || dipName(a.index))} ${acct ? stSize(a.size_pct) : a.lots + ' lot' + (a.lots > 1 ? 's' : '')}`
+                : `SELL ${escapeHtml(a.etf || dipName(a.index))} (${escapeHtml(a.why)})`) + (a.rules ? ` <span class="text-slate-500">· ${escapeHtml(ST_PART_SHORT[a.rules] || a.rules)}</span>` : '');
             document.getElementById('lv-log').innerHTML = rows.length ? stTable(['Close', 'Forward testing?', 'What the rules said'],
                 rows.map(r => [stDate(r.as_of) + (s.cfg?.sizing === 'hybrid' && r.as_of < s.forward.from ? ' · before Hybrid' : ''), r.active ? '<span class="text-emerald-400">yes</span>' : '<span class="text-slate-500">no</span>',
                     (r.actions || []).length ? r.actions.map(act).join(' · ') : '<span class="text-slate-500">no trades</span>']))

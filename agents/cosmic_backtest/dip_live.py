@@ -1,6 +1,7 @@
 """
 dip_live.py - the account strategies from dip_lab (Selective = FINAL, Scaled = BLENDED, Scaled + 6-month calls = WIDE,
-Balanced, 1.5% trigger, ticket grows = BALANCED15_GROW, Other sectors: buy when a 6-month call starts = CALLSTART)
+Balanced, 1.5% trigger, ticket grows = BALANCED15_GROW, Other sectors: buy when a 6-month call starts = CALLSTART,
+and WIDE + CALLSTART on one account = COMBO_WIDE_OTHER)
 for the admin "Dip strategy" tab,
 run to the latest close, with the next session's signal and a forward log.
 
@@ -239,6 +240,40 @@ STRATEGIES.append({
            "points above cash, with a worst fall of -6%."),
     ]})
 
+# Scaled + 6-month calls and Other sectors on one account (2026-12-18, at the user's request). Both rule sets are the
+# ones above, unchanged; the "why" figures come from the 2026-12-18 comparison (scratch combo.py).
+_SPEC = {s["id"]: s for s in STRATEGIES}
+STRATEGIES.append({
+    "id": "wide_other", "kind": "account", "label": "Scaled + 6-month calls and Other sectors, one account",
+    "cfg": L.COMBO_WIDE_OTHER, "frozen_on": "2026-12-18", "parts": ["wide", "callstart6"],
+    "rules": [
+        _R("One account runs two rule sets: Scaled + 6-month calls (buys dips inside long and 6-month bullish calls) and "
+           "Other sectors (buys Auto, FMCG, Realty, Energy, Oil & Gas or Defence when a 6-month call starts). Both are "
+           "exactly as on their own tabs.",
+           "Other sectors is about 80% in cash, so on the same money it puts idle cash to work instead of taking money "
+           "away from Scaled + 6-month calls. One account: CAGR 20.4%, Sharpe 0.97, worst fall -29%. Splitting the money "
+           "70/30 between two accounts: 16.0%, 0.98, -19%. Scaled + 6-month calls alone: 18.0%, 0.90, -27%. Balanced "
+           "1.5% with Other sectors on one account: 17.7%, 0.90, -20%."),
+        _R("Each rule set sizes its buys as a share of the whole account (valued at the previous close). Scaled's "
+           "Hybrid base reads only Scaled's own holdings as a share of the account.",
+           "That keeps Hybrid sizing as it was tested. Counting Other sectors' holdings too gives CAGR 19.8%, Sharpe "
+           "0.88, worst fall -31%."),
+        _R("The two share the cash, with no borrowing. On the same open Scaled + 6-month calls buys first; a buy the "
+           "cash can't cover is cut to the cash left, or skipped if that is under its minimum. Each rule set's cap per "
+           "index counts both rule sets' holdings in that index.",
+           "The account is about half invested on average but fully invested on about a tenth of days (much of 2016, "
+           "mid-2020, early 2022, mid-2023 and Oct 2026), when cash runs short: in the backtest it made 1,034 Scaled "
+           "buys (1,078 alone) and 71 Other sectors buys (74 alone). Which "
+           "one buys first made no difference. In the backtest the two met only on FMCG, Realty and Defence."),
+    ] + [_R("Scaled + 6-month calls: " + r["rule"], r["why"]) for r in _SPEC["wide"]["rules"][:-1]]
+      + [_R("Other sectors: " + r["rule"], r["why"]) for r in _SPEC["callstart6"]["rules"][:-1]] + [
+        _R("Idle cash sits in a liquid fund (6.5% a year assumed) and holdings earn a 1% a year dividend allowance. "
+           "Costs: about 0.07% per buy and 0.06% + Rs 15 per sell.",
+           "About half the account is in cash on average, so what the cash earns still matters."),
+    ],
+})
+assert all("Idle cash" in _SPEC[k]["rules"][-1]["rule"] for k in ("wide", "callstart6"))
+
 # The Rs 1 lakh-per-dip family as the backtest tab runs it (12 variants), for the rules list there.
 LAKH_RULES = [
     _R("Any bullish Cosmic call with a time window, of any length, on any of the 37 NSE indices (each from its "
@@ -407,6 +442,8 @@ def weekly_curves(series, exposure, data):
 
 def strategy_report(data, market, spec, draws, log):
     cfg = spec["cfg"]
+    parts = cfg.get("parts") or [cfg]          # a combo runs several rule sets on one account
+    combo = len(parts) > 1
     start = cfg.get("entry") == "call_start"
     cal, names, C = data["cal"], data["names"], data["C"]
     T, t0 = len(cal), data["first_t"]
@@ -433,13 +470,15 @@ def strategy_report(data, market, spec, draws, log):
 
     # trades
     S = out["selected"]
-    stop = cfg.get("stop")
-    skey = None if stop is None else "exitopen_s%d" % int(-stop * 100)
     buckets = data["buckets"]
     buy_cost = ds.cost_model(L.HS)[0](1.0)
     trades, opened = [], []
     for tr in out["trades"]:
         n = tr["n"]
+        pc = parts[tr.get("part", 0)]          # the rule set this buy follows
+        pstart = pc.get("entry") == "call_start"
+        stop = pc.get("stop")
+        skey = None if stop is None else "exitopen_s%d" % int(-stop * 100)
         row = S.iloc[n]
         b = buckets[int(row["bucket"])]
         i = int(tr["col"])
@@ -448,22 +487,24 @@ def strategy_report(data, market, spec, draws, log):
         rec = {
             "fill_day": _d(cal[tr["fill_t"]]), "dip_day": _d(cal[int(row["t"])]), "index": k, "etf": ETF.get(k, ""),
             "dip": float(row["dip"]), "size_pct": float(tr["amt"] / eq_before), "mult": float(tr["mult"]),
-            "full_size": bool(row["_core"]), "short_call": int(tr["wlen"]) < cfg.get("min_wlen", 0),
+            "full_size": bool(row["_core"]), "short_call": int(tr["wlen"]) < pc.get("min_wlen", 0),
             "entry": float(tr["px"]), "window_end": b["window_end"],
             "window_days": int(tr["wlen"]), "driver": b.get("driver"), "target": b.get("target"),
             "confidence": (b.get("confidence") or "").replace(" CONFIDENCE", ""),
             "forward": _d(cal[tr["fill_t"]]) > frozen,
         }
-        if cfg.get("sizing") == "hybrid":
-            invested = float(out["exposure_series"][tr["fill_t"] - 1])
-            rec.update(invested_before=invested, base_pct=L.base_fraction(cfg, invested))
-        if start:   # sold at the last close on or before this date
-            rec["sell_by"] = _d(cal[tr["fill_t"]] + pd.Timedelta(days=cfg["hold"]))
+        if combo:
+            rec.update(part=int(tr["part"]), rules=spec["parts"][tr["part"]], call_start=pstart)
+        if pc.get("sizing") == "hybrid":   # the part's own holdings as a share of the account (all of it, alone)
+            invested = float(out["part_exposure"][tr.get("part", 0)][tr["fill_t"] - 1])
+            rec.update(invested_before=invested, base_pct=L.base_fraction(pc, invested))
+        if pstart:   # sold at the last close on or before this date
+            rec["sell_by"] = _d(cal[tr["fill_t"]] + pd.Timedelta(days=pc["hold"]))
         if tr["proceeds"] is not None:
             rec["exit_day"] = _d(cal[int(tr["exit_t"])])
             rec["ret"] = float(tr["proceeds"] / (tr["amt"] * (1 + buy_cost)) - 1)
             rec["exit_reason"] = "stop" if (skey and bool(row[skey]) and int(tr["exit_t"]) == int(row["exit_s%d" % int(-stop * 100)])) \
-                else "%d days held" % cfg["hold"] if start else "window end"
+                else "%d days held" % pc["hold"] if pstart else "window end"
             rec["hold_days"] = int((cal[int(tr["exit_t"])] - cal[tr["fill_t"]]).days)
         else:
             units = tr["amt"] / tr["px"]
@@ -474,6 +515,9 @@ def strategy_report(data, market, spec, draws, log):
             rec["hold_days"] = int((cal[T - 1] - cal[tr["fill_t"]]).days)
             opened.append(rec)
         trades.append(rec)
+    if combo:   # the simulator lists each rule set's buys in turn; the page wants them by date
+        trades.sort(key=lambda r: r["fill_day"])
+        opened.sort(key=lambda r: r["fill_day"])
 
     closed = [t for t in trades if t["exit_reason"] != "open"]
     fills = pd.to_datetime(pd.Series([t["fill_day"] for t in trades])).sort_values()
@@ -489,24 +533,33 @@ def strategy_report(data, market, spec, draws, log):
 
     # same filters, no Cosmic calls: best of the fixed holds (generous to the comparison). A call-start strategy has no
     # dip rule of its own, so its version buys every 1.5%+ dip in the same sectors with the same sizing.
-    nocosmic = []
-    for h in L.NOCOSMIC_HOLDS:
-        c2 = dict(cfg, hold=h, nocosmic=True)
+    # A combo does this for each of its rule sets on the one account.
+    def no_calls(p, h):
+        c2 = dict(p, hold=h, nocosmic=True)
         for key in ("min_wlen", "conf", "short_w", "short_min", "entry"):
             c2.pop(key, None)
-        if start:
+        if p.get("entry") == "call_start":
             c2["dip"] = -0.015
-        o2 = L.simulate(data, c2, events=data["nocosmic"])
+        return c2
+
+    nocosmic = []
+    for h in L.NOCOSMIC_HOLDS:
+        if combo:
+            o2 = L.simulate(data, {"parts": [no_calls(p, h) for p in parts]}, events=[data["nocosmic"]] * len(parts))
+        else:
+            o2 = L.simulate(data, no_calls(cfg, h), events=data["nocosmic"])
         m2 = L.metrics(o2["equity"], data)
         nocosmic.append({"hold": h, "buys": o2["n_buys"], "sharpe": m2["sharpe"], "cagr": m2["cagr"], "max_dd": m2["max_dd"]})
 
-    # random timing: the same windows moved to random dates
+    # random timing: the same windows moved to random dates (a combo moves both rule sets' calls in each draw)
     placebo = None
     if draws:
         rng = np.random.default_rng(23)
+        moved = lambda p: (L.callstart_events(data, holds=(p["hold"],), rng=rng) if p.get("entry") == "call_start"
+                           else L.placebo_events(data, market, rng, p))
         sh = []
         for d in range(draws):
-            ev = L.callstart_events(data, holds=(cfg["hold"],), rng=rng) if start else L.placebo_events(data, market, rng, cfg)
+            ev = [moved(p) for p in parts] if combo else moved(cfg)
             o = L.simulate(data, cfg, events=ev)
             mm = L.metrics(o["equity"], data)
             sh.append(mm["sharpe"] if mm else 0.0)
@@ -527,13 +580,46 @@ def strategy_report(data, market, spec, draws, log):
         "curves": weekly_curves(series, out["exposure_series"], data),
         "trades": trades, "open_positions": opened,
         "nocosmic": nocosmic, "placebo": placebo,
-        "signal": next_signal_callstart(data, spec, out, opened) if start else next_signal(data, spec, out, opened),
+        "signal": (next_signal_combo(data, spec, out, opened) if combo
+                   else next_signal_callstart(data, spec, out, opened) if start else next_signal(data, spec, out, opened)),
     }
 
 
-def next_signal_callstart(data, spec, out, opened):
+def _account_state(data, out):
+    """The paper account at the last close, as shares of its value: per-index holdings, cash, total invested."""
+    t = len(data["cal"]) - 1
+    equity = out["equity"][t] * L.CAPITAL
+    held_w = out["units"] * np.nan_to_num(data["C"][t]) / equity
+    return {"held_w": held_w, "cash_w": out["cash"] / equity, "gross_w": float(held_w.sum())}
+
+
+def next_signal_combo(data, spec, out, opened):
+    """One account, several rule sets: each part's signal in turn on the shared account, as the backtest orders them
+    (the first part's buys at the next open take cash before the second's). Hybrid reads the part's own holdings."""
+    parts = spec["cfg"]["parts"]
+    state = _account_state(data, out)
+    invested, cash = state["gross_w"], state["cash_w"]
+    subs, actions = [], []
+    for k, p in enumerate(parts):
+        sub_spec = dict(spec, id=spec["parts"][k], cfg=p)
+        lots = [o for o in opened if o.get("part") == k]
+        own = float(out["part_exposure"][k][-1])
+        fn = next_signal_callstart if p.get("entry") == "call_start" else next_signal
+        sig = fn(data, sub_spec, out, lots, state=state, own_invested=own)
+        sig.update(part=k, rules=spec["parts"][k], own_invested=own)
+        for a in sig["actions"]:
+            a["rules"] = spec["parts"][k]
+        actions += sig["actions"]
+        subs.append(sig)
+    return {"as_of": subs[0]["as_of"], "next_session": subs[0]["next_session"],
+            "nifty_below_200dma": subs[0]["nifty_below_200dma"], "invested": invested, "cash": cash,
+            "invested_after": state["gross_w"], "actions": actions, "rows": [], "parts": subs}
+
+
+def next_signal_callstart(data, spec, out, opened, state=None, own_invested=None):
     """Call-start rules for the next session: buy each sector whose qualifying call has its first day at the last close
-    (the backtest's fill is the next open); sell lots whose hold ends before the session after next."""
+    (the backtest's fill is the next open); sell lots whose hold ends before the session after next.
+    state: a combo's shared account (_account_state), updated in place with this part's buys."""
     cfg = spec["cfg"]
     cal, names, C, F = data["cal"], data["names"], data["C"], data["feats"]
     T = len(cal)
@@ -542,10 +628,8 @@ def next_signal_callstart(data, spec, out, opened):
     nxt = _next_weekday(last)
     nifty = names.index("NIFTY")
     nifty_below = not (bool(F["above200"][t, nifty]) and bool(F["has200"][t, nifty]))
-    equity = out["equity"][t] * L.CAPITAL
-    held_w = out["units"] * np.nan_to_num(C[t]) / equity
-    cash_w = out["cash"] / equity
-    gross_w = float(held_w.sum())
+    st = state if state is not None else _account_state(data, out)
+    held_w, cash_w, gross_w = st["held_w"], st["cash_w"], st["gross_w"]
     b_rate = ds.cost_model(L.HS)[0](1.0)
     frac = cfg["frac"]
     sell_by = {}
@@ -600,12 +684,15 @@ def next_signal_callstart(data, spec, out, opened):
         if pd.Timestamp(p["sell_by"]) < after:
             actions.append({"type": "SELL", "index": p["index"], "etf": p["etf"], "why": "%d days held" % cfg["hold"],
                             "when": "at the close on %s" % _d(nxt), "weight": p["weight"]})
+    st["cash_w"], st["gross_w"] = cash_w, gross_w
     return {"as_of": _d(last), "next_session": _d(nxt), "nifty_below_200dma": nifty_below,
             "invested": float(held_w.sum()), "cash": float(cash_w), "actions": actions, "rows": rows}
 
 
-def next_signal(data, spec, out, opened):
-    """What the rules say for the next session, from the last close. Sizes are % of the account."""
+def next_signal(data, spec, out, opened, state=None, own_invested=None):
+    """What the rules say for the next session, from the last close. Sizes are % of the account.
+    state: a combo's shared account (_account_state), updated in place with this part's buys; own_invested: this
+    part's own holdings as a share of the account, which Hybrid sizing reads in a combo."""
     cfg = spec["cfg"]
     cal, names, C, F = data["cal"], data["names"], data["C"], data["feats"]
     T = len(cal)
@@ -614,14 +701,13 @@ def next_signal(data, spec, out, opened):
     nxt = _next_weekday(last)
     nifty = names.index("NIFTY")
     nifty_below = not (bool(F["above200"][t, nifty]) and bool(F["has200"][t, nifty]))
-    equity = out["equity"][t] * L.CAPITAL
-    held_w = out["units"] * np.nan_to_num(C[t]) / equity
-    cash_w = out["cash"] / equity
-    gross_w = float(held_w.sum())
+    st = state if state is not None else _account_state(data, out)
+    held_w, cash_w, gross_w = st["held_w"], st["cash_w"], st["gross_w"]
     b_rate = ds.cost_model(L.HS)[0](1.0)
     # Capture closing weights before reserving cash for any orders at the next open.
     close_invested, close_cash = gross_w, cash_w
-    frac, dip = L.base_fraction(cfg, close_invested), cfg.get("dip", -0.01)
+    frac = L.base_fraction(cfg, close_invested if own_invested is None else own_invested)
+    dip = cfg.get("dip", -0.01)
     min_buy = 0.2 * frac
     rows, actions = [], []
     # column order, as the backtest processes same-day buys
@@ -696,6 +782,7 @@ def next_signal(data, spec, out, opened):
         elif pd.Timestamp(p["window_end"]) < _next_weekday(nxt):   # the next session is the window's last
             actions.append({"type": "SELL", "index": p["index"], "etf": p["etf"], "why": "window ends",
                             "when": "at the close on %s" % _d(nxt), "weight": p["weight"]})
+    st["cash_w"], st["gross_w"] = cash_w, gross_w
     signal = {"as_of": _d(last), "next_session": _d(nxt), "nifty_below_200dma": nifty_below,
               "invested": float(held_w.sum()), "cash": float(cash_w), "actions": actions, "rows": rows}
     if cfg.get("sizing") == "hybrid":
@@ -813,18 +900,36 @@ def set_active(sid):
 # The refresh job
 # ---------------------------------------------------------------------------
 
+def _logged_early(r):
+    """True for a log row written before its as_of close was final (a run during market hours, before prices
+    dropped the part-day bar). Such a row read a part-day price as the close."""
+    final = datetime.datetime.strptime(r["as_of"], "%Y-%m-%d").replace(
+        hour=dip_prices.CLOSE_FINAL[0], minute=dip_prices.CLOSE_FINAL[1])
+    return dip_prices.to_ist(r["logged_at"]) < final
+
+
 def append_signal_log(res):
+    """Append one row per strategy for this close, unless it is already logged. A row logged before its close
+    was final is dropped first, so the evening's run can record that close."""
     path = os.path.join(live_dir(), "signal_log.jsonl")
     active = read_active()["active"]
     seen = set()
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
-            for line in f:
-                try:
-                    r = json.loads(line)
-                    seen.add((r["strategy"], r["as_of"]))
-                except Exception:
+            lines = [x for x in f if x.strip()]
+        keep = []
+        for line in lines:
+            try:
+                r = json.loads(line)
+                if _logged_early(r):
                     continue
+                seen.add((r["strategy"], r["as_of"]))
+            except Exception:
+                pass
+            keep.append(line)
+        if len(keep) < len(lines):
+            with open(path, "w", encoding="utf-8") as f:
+                f.writelines(keep)
     with open(path, "a", encoding="utf-8") as f:
         for s in res["strategies"]:
             sig = s["signal"]
@@ -850,8 +955,9 @@ def fresh_prices(log):
     """Re-download the traded indices now (the scheduled run must see today's close even if the cache is from
     this morning). Falls back to the usual 18-hour rule if TradingView fails; a failed index keeps its cache.
     Balanced trades all 37 indices, so all of them are re-downloaded while it is listed."""
-    every = any(s["kind"] == "account" and s["cfg"].get("universe") is None for s in STRATEGIES)
-    lists = [s["cfg"]["universe"] for s in STRATEGIES if s["kind"] == "account" and isinstance(s["cfg"].get("universe"), list)]
+    cfgs = [c for s in STRATEGIES if s["kind"] == "account" for c in (s["cfg"].get("parts") or [s["cfg"]])]
+    every = any(c.get("universe") is None for c in cfgs)
+    lists = [c["universe"] for c in cfgs if isinstance(c.get("universe"), list)]
     tickers = list(dip_prices.TV_INDICES) if every else sorted(set(L.ETF17).union(*lists))
     try:
         got = dip_prices.fetch_all(refresh=True, log=log, tickers=tickers)
