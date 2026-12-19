@@ -910,7 +910,7 @@ def _logged_early(r):
 
 def append_signal_log(res):
     """Append one row per strategy for this close, unless it is already logged. A row logged before its close
-    was final is dropped first, so the evening's run can record that close."""
+    was final is dropped first, so the scheduled run can record that close."""
     path = os.path.join(live_dir(), "signal_log.jsonl")
     active = read_active()["active"]
     seen = set()
@@ -951,23 +951,35 @@ def read_signal_log(limit=3000):
     return rows[-limit:][::-1]
 
 
-def fresh_prices(log):
-    """Re-download the traded indices now (the scheduled run must see today's close even if the cache is from
-    this morning). Falls back to the usual 18-hour rule if TradingView fails; a failed index keeps its cache.
-    Balanced trades all 37 indices, so all of them are re-downloaded while it is listed."""
+def fresh_prices(log, accept=(), replace=()):
+    """Update the traded indices now (the scheduled run must see today's close even if the cache is from this
+    morning): their latest bars, merged into the stored history. Falls back to the usual 18-hour rule if that
+    fails; a failed index keeps its cache. Balanced trades all 37 indices, so all of them are updated while it is
+    listed. `accept` / `replace`: a person's fix for a held update (dip_prices.fetch_all)."""
     cfgs = [c for s in STRATEGIES if s["kind"] == "account" for c in (s["cfg"].get("parts") or [s["cfg"]])]
     every = any(c.get("universe") is None for c in cfgs)
     lists = [c["universe"] for c in cfgs if isinstance(c.get("universe"), list)]
     tickers = list(dip_prices.TV_INDICES) if every else sorted(set(L.ETF17).union(*lists))
+    tickers += [t for t in tuple(accept) + tuple(replace) if t not in tickers]
     try:
-        got = dip_prices.fetch_all(refresh=True, log=log, tickers=tickers)
-        log("re-downloaded %d of %d traded indices" % (len(got), len(tickers)))
+        got = dip_prices.fetch_all(refresh=True, log=log, tickers=tickers, accept=tuple(accept), replace=tuple(replace))
+        log("updated %d of %d traded indices" % (len(got), len(tickers)))
+        if os.path.exists(os.path.join(dip_prices.cache_dir(), "NIFTY.csv")):
+            return   # a second pass (refresh_prices) would only download the same bars again
     except Exception as e:
         log("fresh price download failed, using the cache: %s" % e)
     refresh_prices(log)
 
 
-def execute(draws=200, workers=None, log=print, fresh=False, trigger="manual"):
+def price_check():
+    """What this run's price update corrected or held (dip_prices.LAST_CHECK), for the Dip tabs; None if nothing."""
+    c = dip_prices.LAST_CHECK or {}
+    if not (c.get("corrected") or c.get("held")):
+        return None
+    return {"checked_at": c.get("checked_at"), "corrected": c.get("corrected") or [], "held": c.get("held") or []}
+
+
+def execute(draws=200, workers=None, log=print, fresh=False, trigger="manual", accept=(), replace=()):
     d = live_dir()
     status = Status(d)
     workers = workers or max(1, min(6, (os.cpu_count() or 2) - 1))
@@ -975,8 +987,8 @@ def execute(draws=200, workers=None, log=print, fresh=False, trigger="manual"):
     status.update(state="running", progress=1, message="Updating index prices", started_at=t0, error=None,
                   draws=draws, trigger=trigger)
     try:
-        if fresh:
-            fresh_prices(log)
+        if fresh or accept or replace:
+            fresh_prices(log, accept=accept, replace=replace)
         else:
             refresh_prices(log)
         status.update(progress=10, message="Checking the engine replay")
@@ -997,7 +1009,8 @@ def execute(draws=200, workers=None, log=print, fresh=False, trigger="manual"):
                 bucket_sets[spec["confs"]] = ds.build_buckets(ds.load_bullish_days(confidences=spec["confs"]))[0]
             reports.append(lakh_report(spec, bucket_sets[spec["confs"]], market))
         res = _clean({
-            "generated_at": time.time(), "prices_last_day": _d(data["cal"][-1]), "frozen_on": FROZEN_ON,
+            "generated_at": time.time(), "prices_last_day": _d(data["cal"][-1]), "price_check": price_check(),
+            "frozen_on": FROZEN_ON,
             "lakh_rules": LAKH_RULES,
             "engine_replay": os.path.basename(ds.replay_file()), "capital": L.CAPITAL, "cash_rate": L.CASH_RATE,
             "div_yield": L.DIV_YIELD, "draws": draws, "trigger": trigger, "strategies": reports,
@@ -1021,14 +1034,19 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="Cosmic dip account strategies: backtest to the latest close + signal")
     p.add_argument("--draws", type=int, default=200)
     p.add_argument("--workers", type=int, default=None)
-    p.add_argument("--fresh-prices", action="store_true", help="re-download the traded indices first")
+    p.add_argument("--fresh-prices", action="store_true", help="add the latest bars of the traded indices first")
     p.add_argument("--trigger", default="manual", help="manual or schedule (shown on the page)")
+    p.add_argument("--accept", nargs="+", default=(), metavar="TICKER",
+                   help="with --fresh-prices: take TradingView's bars where they disagree with the stored ones")
+    p.add_argument("--replace", nargs="+", default=(), metavar="TICKER",
+                   help="with --fresh-prices: replace these indices' stored history with TradingView's")
     args = p.parse_args(argv)
 
     def log(m):
         print("DIP_LIVE: %s" % str(m).encode("ascii", "replace").decode("ascii"), file=sys.stderr, flush=True)
 
-    execute(draws=args.draws, workers=args.workers, log=log, fresh=args.fresh_prices, trigger=args.trigger)
+    execute(draws=args.draws, workers=args.workers, log=log, fresh=args.fresh_prices, trigger=args.trigger,
+            accept=tuple(args.accept), replace=tuple(args.replace))
     return 0
 
 

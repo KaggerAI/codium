@@ -17,8 +17,8 @@ What a run produces (run_dir/results.json, plus a workbook):
   * equity curves (weekly): growth of Rs 100 (time-weighted), cumulative profit, capital deployed
 
 Before computing, the run refreshes the TradingView index prices if they are more than 18 hours old or
-older than the latest final close (keeping the cache if TradingView fails; before 16:00 IST today's bar is
-left out, see dip_prices.CLOSE_FINAL) and replays any NSE trading day the engine-replay cache does
+lack the latest weekday's close (keeping the cache if TradingView fails; today's bar is left out until it
+carries NSE's official close, see dip_prices) and replays any NSE trading day the engine-replay cache does
 not have yet, so results run to the latest close. The engine replay is the same one the engine
 backtest uses (agents/cosmic_backtest/replay.py): 08:00 IST, timestamp only, tape off.
 
@@ -140,10 +140,12 @@ class Status:
 
 def refresh_prices(log):
     p = os.path.join(dip_prices.cache_dir(), "NIFTY.csv")
-    # stale after 18 hours, or once a weekday close has become final since the cache was written (a run during
-    # market hours stops at the previous close, so the first run after 16:00 IST must download again)
-    stale = (not os.path.exists(p)) or (time.time() - os.path.getmtime(p) > 18 * 3600) \
-        or dip_prices.to_ist(os.path.getmtime(p)) < dip_prices.last_final_close()
+    # stale after 18 hours, or while the cache lacks the latest weekday's close (a download before 16:00 IST, or
+    # before TradingView had NSE's official close, left it out; on an NSE holiday this downloads again harmlessly)
+    stale = (not os.path.exists(p)) or (time.time() - os.path.getmtime(p) > 18 * 3600)
+    if not stale:
+        nifty = dip_prices.load_closes(["NIFTY"]).get("NIFTY")
+        stale = nifty is None or not len(nifty) or nifty.index[-1].date() < dip_prices.last_final_close().date()
     missing = [t for t in dip_prices.TV_INDICES if not os.path.exists(os.path.join(dip_prices.cache_dir(), "%s.csv" % t))]
     if stale or missing:
         log("refreshing TradingView index prices (stale=%s, missing=%d)" % (stale, len(missing)))

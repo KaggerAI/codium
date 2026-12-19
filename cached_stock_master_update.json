@@ -1,39 +1,38 @@
 {
   "success": true,
-  "ran_at": "2026-12-16 09:55:44 IST",
+  "ran_at": "2026-12-18 20:00:20 IST",
   "dry_run": false,
-  "sitemap_entries": 6008,
-  "rows_before": 6197,
-  "rows_after": 6202,
-  "added": 5,
+  "sitemap_entries": 6001,
+  "rows_before": 6202,
+  "rows_after": 6210,
+  "added": 8,
   "added_tickers": [
-    "PBFL",
-    "890247",
-    "CARLINDIA",
-    "16130035",
-    "17420017"
+    "ARCOTECH",
+    "SUPREET",
+    "16620853",
+    "17210264",
+    "ECOFUEL",
+    "14620291",
+    "17240026",
+    "13193302"
   ],
-  "updated": 5,
+  "updated": 4,
   "updates": [
     {
-      "trendlyne_id": "3041",
-      "Stock Name": "Gayatri Bioorganics Ltd -> Anant Bioorganics Ltd"
+      "trendlyne_id": "1345",
+      "Ticker": "TAJGVK -> KRISHNAGVK"
     },
     {
-      "trendlyne_id": "3748149",
-      "Ticker": "16530410 -> SILLVERTON"
+      "trendlyne_id": "3748559",
+      "Ticker": "14620273 -> APPLCONTNR"
     },
     {
-      "trendlyne_id": "3748558",
-      "Ticker": "14095881 -> SVATANTRA"
+      "trendlyne_id": "3748925",
+      "Ticker": "13110382 -> ANJALILAB"
     },
     {
-      "trendlyne_id": "3749263",
-      "Ticker": "12542167 -> UJINPHARMA"
-    },
-    {
-      "trendlyne_id": "3749264",
-      "Ticker": "16620803 -> HOTELPOLO"
+      "trendlyne_id": "3750822",
+      "Ticker": "16130035 -> HARITIND"
     }
   ],
   "ambiguous": [
@@ -215,5 +214,5 @@
   ],
   "conflicts": [],
   "error": null,
-  "duration_seconds": 0.9
+  "duration_seconds": 1.7
 }

@@ -30,8 +30,14 @@ MAX_ENTRY_GAP_DAYS = 5         # an entry more than this many calendar days afte
 
 
 def data_dir():
-    """Root for prices, the engine cache and run outputs. Override with COSMIC_BACKTEST_DIR."""
+    """Root for prices, the engine cache and run outputs. Override with COSMIC_BACKTEST_DIR.
+
+    On Azure App Service with persistent storage on, it is /home/cosmic_backtest: /home survives restarts and
+    deploys, the container's own files do not. Inside the container every restart wiped the Dip forward log and
+    the day's schedule lock, and the next run replayed the engine from 2008 again."""
     root = os.getenv("COSMIC_BACKTEST_DIR")
+    if not root and os.getenv("WEBSITES_ENABLE_APP_SERVICE_STORAGE", "").lower() == "true" and os.path.isdir("/home"):
+        root = "/home/cosmic_backtest"
     if not root:
         here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         root = os.path.join(here, "data", "cosmic_backtest")

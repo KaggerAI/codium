@@ -93,7 +93,13 @@ def _reap():
 
 # ── Account-strategy refresh (dip_live.py): shared by the admin button and the daily schedule ──────────
 
-DIP_LIVE_SLOT = (18, 30)   # IST, weekdays: NSE closes at 15:30 and TradingView's daily bar is final well before
+# NSE sends the official index closes when the closing auction ends (15:41:20 IST on 18 Dec 2026), and the anonymous
+# TradingView feed is 15 minutes behind ("delayed_streaming_900"), so they reach it around 15:56-16:00.
+DIP_LIVE_SLOT = (16, 5)    # IST, weekdays: the first check for the day's official close (not before dip_prices.CLOSE_FINAL)
+DIP_LIVE_LAST = (22, 0)    # IST: no checks from here on
+DIP_LIVE_EVERY = 5         # minutes between checks
+DIP_LIVE_EVERY_NO_BAR = 30 # minutes between checks while there is no bar for the day (a holiday, most likely)
+DIP_LIVE_MAX_RUNS = 3      # scheduled runs a day at most
 _DIP_SCHED = {"started": False}
 
 
@@ -105,8 +111,9 @@ def live_status():
     return st
 
 
-def start_live_refresh(draws=200, fresh_prices=False, trigger="manual"):
-    """Start dip_live as a child process unless one is running. Returns (started, error_message)."""
+def start_live_refresh(draws=200, fresh_prices=False, trigger="manual", accept=(), replace=()):
+    """Start dip_live as a child process unless one is running. Returns (started, error_message).
+    `accept` / `replace` (index tickers) end a held price update: see dip_prices.fetch_all."""
     from agents.cosmic_backtest import dip_live, dip_runner
     _reap()
     if live_status().get("state") in ("queued", "running"):
@@ -116,8 +123,12 @@ def start_live_refresh(draws=200, fresh_prices=False, trigger="manual"):
                           {"state": "queued", "progress": 0, "message": "Starting worker process", "trigger": trigger,
                            "updated_at": time.time(), "queued_at": time.time(), "draws": draws})
     cmd = [sys.executable, "-m", "agents.cosmic_backtest.dip_live", "--draws", str(draws), "--trigger", trigger]
-    if fresh_prices:
+    if fresh_prices or accept or replace:
         cmd.append("--fresh-prices")
+    if accept:
+        cmd += ["--accept"] + list(accept)
+    if replace:
+        cmd += ["--replace"] + list(replace)
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
     kwargs = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
     try:
@@ -133,37 +144,66 @@ def start_live_refresh(draws=200, fresh_prices=False, trigger="manual"):
     return True, None
 
 
-def dip_live_due(now_ist, live_dir):
-    """The day's lock-file path if the scheduled refresh should run now, else None.
+def dip_live_has_close(live_dir, day):
+    """Whether the latest results run to `day`'s close (a datetime.date)."""
+    from agents.cosmic_backtest import dip_runner
+    last = (dip_runner.read_json(os.path.join(live_dir, "latest.json"), {}) or {}).get("prices_last_day") or ""
+    return last >= day.isoformat()
 
-    Due once per weekday at or after DIP_LIVE_SLOT, so a server that was down at 18:30 catches up when it comes
-    back the same evening. On an NSE holiday it still runs; the close is unchanged, so the signal log skips it."""
-    if now_ist.weekday() >= 5 or (now_ist.hour, now_ist.minute) < DIP_LIVE_SLOT:
+
+def dip_live_tick(now_ist, d, probe=None):
+    """One check of the schedule. Returns "started", "waiting", "no bar", "not started: ..." or None (nothing due).
+
+    On weekdays from DIP_LIVE_SLOT until DIP_LIVE_LAST, every DIP_LIVE_EVERY minutes (DIP_LIVE_EVERY_NO_BAR while
+    TradingView has no bar for the day) while the results don't reach
+    the day's close: ask TradingView whether its daily bars carry NSE's official close yet (dip_prices.probe_settled
+    compares them with NSE's own index API; since the closing auction its close arrives some time after the 15:30
+    session end) and start the refresh once they do. A run that still misses the close (one index not settled at download) is tried again, up to
+    DIP_LIVE_MAX_RUNS a day. On an NSE holiday there is no bar for the day, so nothing runs. The day's checks are
+    kept in schedule_<yyyymmdd>.json next to the results."""
+    import datetime as _dt
+    from agents.cosmic_backtest import dip_prices, dip_runner
+    if now_ist.weekday() >= 5 or not (DIP_LIVE_SLOT <= (now_ist.hour, now_ist.minute) < DIP_LIVE_LAST):
         return None
-    lock = os.path.join(live_dir, "scheduled_%s.lock" % now_ist.strftime("%Y%m%d"))
-    return None if os.path.exists(lock) else lock
+    if dip_live_has_close(d, now_ist.date()) or live_status().get("state") in ("queued", "running"):
+        return None
+    path = os.path.join(d, "schedule_%s.json" % now_ist.strftime("%Y%m%d"))
+    st = dip_runner.read_json(path, {}) or {}
+    last = _dt.datetime.fromisoformat(st["last"]) if st.get("last") else None
+    every = DIP_LIVE_EVERY_NO_BAR if st.get("result") == "no bar" else DIP_LIVE_EVERY
+    if (last and now_ist - last < _dt.timedelta(minutes=every)) or st.get("runs", 0) >= DIP_LIVE_MAX_RUNS:
+        return None
+    ok = (probe or dip_prices.probe_settled)(now_ist.date())
+    st.update(last=now_ist.isoformat(timespec="seconds"), checks=st.get("checks", 0) + 1)
+    if ok:
+        started, err = start_live_refresh(draws=200, fresh_prices=True, trigger="schedule")
+        st["runs"] = st.get("runs", 0) + 1   # a failed start counts too, so a broken worker can't loop all evening
+        what = "started" if started else "not started: %s" % err
+    else:
+        what = "waiting" if ok is False else "no bar"
+    st["result"] = what
+    st["checked"] = st.get("checked", []) + ["%s %s" % (now_ist.strftime("%H:%M"), what)]
+    dip_runner.write_json(path, st)
+    print("DIP_LIVE_SCHEDULER: %s check %d: %s" % (now_ist.strftime("%H:%M"), st["checks"], {
+        "started": "official close is in, refresh started",
+        "waiting": "TradingView's close is not NSE's official close yet",
+        "no bar": "no bar for today (NSE holiday, or TradingView didn't answer)"}.get(what, what)), file=sys.stderr)
+    week_ago = (now_ist - _dt.timedelta(days=7)).strftime("%Y%m%d")
+    for f in os.listdir(d):   # keep a week of schedule files (scheduled_*.lock: the old 18:30 schedule's)
+        if (f.startswith("schedule_") and f < "schedule_%s" % week_ago) or (f.startswith("scheduled_") and f.endswith(".lock")):
+            os.remove(os.path.join(d, f))
+    return what
 
 
 def _dip_live_scheduler():
     import datetime as _dt
     from agents.cosmic_backtest import dip_live
-    print("DIP_LIVE_SCHEDULER: online, refresh at %02d:%02d IST on weekdays" % DIP_LIVE_SLOT, file=sys.stderr)
+    print("DIP_LIVE_SCHEDULER: online; weekdays from %02d:%02d to %02d:%02d IST, every %d min until NSE's official close "
+          "is in, then refresh" % (DIP_LIVE_SLOT + DIP_LIVE_LAST + (DIP_LIVE_EVERY,)), file=sys.stderr)
     while True:
         try:
             now = _dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)   # the server clock is UTC on Azure
-            d = dip_live.live_dir()
-            lock = dip_live_due(now, d)
-            if lock and live_status().get("state") not in ("queued", "running"):
-                try:
-                    os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))   # one launch per day, even across processes
-                except FileExistsError:
-                    lock = None
-                if lock:
-                    ok, err = start_live_refresh(draws=200, fresh_prices=True, trigger="schedule")
-                    print("DIP_LIVE_SCHEDULER: %s" % ("refresh started" if ok else "not started: %s" % err), file=sys.stderr)
-                    for f in os.listdir(d):   # keep a week of lock files
-                        if f.startswith("scheduled_") and f.endswith(".lock") and f < "scheduled_%s" % (now - _dt.timedelta(days=7)).strftime("%Y%m%d"):
-                            os.remove(os.path.join(d, f))
+            dip_live_tick(now, dip_live.live_dir())
         except Exception as e:
             print("DIP_LIVE_SCHEDULER: %s: %s" % (type(e).__name__, e), file=sys.stderr)
         time.sleep(60)
@@ -404,7 +444,7 @@ def register_cosmic_backtest_routes(app, check_admin_auth, start_schedulers=True
 
     # ── Account strategies (core + blended) with the next-session signal (dip_live.py) ──────────
     #   GET  /api/admin/cosmic-dip/strategy          {status, results (latest.json or null), signal_log}
-    #   POST /api/admin/cosmic-dip/strategy          refresh to the latest close {draws}
+    #   POST /api/admin/cosmic-dip/strategy          refresh to the latest close {draws, accept?, replace?}
     #   PUT  /api/admin/cosmic-dip/strategy/active   choose the strategy being forward tested {id}
     from agents.cosmic_backtest import dip_live
 
@@ -441,7 +481,14 @@ def register_cosmic_backtest_routes(app, check_admin_auth, start_schedulers=True
             draws = int(body.get("draws") or 200)
         except (TypeError, ValueError):
             return jsonify({"error": "draws must be a number"}), 400
-        ok, msg = start_live_refresh(draws=max(0, min(draws, 500)))
+        from agents.cosmic_backtest import dip_prices
+        fixes = {}
+        for k in ("accept", "replace"):   # a person's fix for a held price update, from the note on the Dip tabs
+            v = body.get(k) or []
+            if not isinstance(v, list) or any(t not in dip_prices.TV_INDICES for t in v):
+                return jsonify({"error": "%s must be a list of index tickers" % k}), 400
+            fixes[k] = tuple(v)
+        ok, msg = start_live_refresh(draws=max(0, min(draws, 500)), **fixes)
         if not ok:
             return jsonify({"error": msg}), 409 if "already" in msg else 500
         return jsonify({"started": True, "draws": draws}), 202

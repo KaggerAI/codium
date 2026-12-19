@@ -1101,7 +1101,8 @@
                     </div>
                     <p class="text-xs text-slate-500 mb-4">A fixed ₹1 crore account: idle cash earns 6.5% in a liquid fund, buys fill at the next open. Selective and both Scaled strategies trade only the 17 indices picked on 5 Dec as having a liquid ETF
                         (a 13 Dec recheck found 6 more, left out to keep the rules frozen); Balanced may trade any of the 37, and in practice trades 7, all with a liquid ETF. Other sectors trades Auto, FMCG, Realty, Energy, Oil &amp; Gas and Defence, which none of the others trade. Scaled + 6-month and Other sectors runs both of those rule sets on one account.
-                        Selective was frozen on 5 Dec 2026. Both Scaled strategies switched to Hybrid sizing on 14 Dec, when Balanced moved to 365 days and Other sectors was added; the one-account pair was added on 18 Dec. Updates at 6:30 PM IST every weekday together with the live tab.</p>
+                        Selective was frozen on 5 Dec 2026. Both Scaled strategies switched to Hybrid sizing on 14 Dec, when Balanced moved to 365 days and Other sectors was added; the one-account pair was added on 18 Dec. Updates every weekday together with the live tab, as soon as TradingView has NSE’s official close (checked every 5 minutes from 4:05 PM IST).</p>
+                    <div id="st-prices" class="hidden text-sm mb-3 px-3 py-2 rounded-lg border"></div>
                     <div id="st-msg" class="text-sm mb-3"></div>
                     <div id="st-active" class="hidden mb-5 p-4 rounded-lg border border-blue-500/40 bg-blue-500/10">
                         <div class="flex justify-between text-sm mb-2"><span class="st-active-msg">Starting…</span><span class="st-active-pct">0%</span></div>
@@ -1261,9 +1262,10 @@
                 </div>
                 <p class="text-slate-400 text-sm mb-4">
                     Every strategy from the backtest tab, run to the latest close with what its rules say to buy or sell at the next session.
-                    Pick the one you are forward testing; all of them are tracked and logged each evening, so you can switch and still compare.
-                    Updates at 6:30 PM IST every weekday. Forward results count sessions after each strategy’s freeze date.
+                    Pick the one you are forward testing; all of them are tracked and logged after each close, so you can switch and still compare.
+                    Updates every weekday as soon as TradingView has NSE’s official close (checked every 5 minutes from 4:05 PM IST: NSE sends it when the closing auction ends, around 3:41 PM, and TradingView’s free feed is 15 minutes behind). Each index’s close is checked against NSE’s own figure before it is used. Forward results count sessions after each strategy’s freeze date.
                 </p>
+                <div id="lv-prices" class="hidden text-sm mb-3 px-3 py-2 rounded-lg border"></div>
                 <div id="lv-msg" class="text-sm mb-3"></div>
                 <div id="lv-active" class="hidden mb-5 p-4 rounded-lg border border-blue-500/40 bg-blue-500/10">
                     <div class="flex justify-between text-sm mb-2"><span class="st-active-msg">Starting…</span><span class="st-active-pct">0%</span></div>
@@ -3006,10 +3008,19 @@
             dxRenderLakhRules(); stRender(); lvRender();
         }
 
-        async function stRefresh() {
+        // A person's fix for a held price update (dip_prices.fetch_all accept / replace), from the held-prices note.
+        function stFixPrices(kind, ticker, nse) {
+            const n = DIP_NAMES[ticker] || ticker;
+            const ask = kind === 'replace'
+                ? `Replace ${n}'s stored price history with TradingView's latest 5,000 sessions?\n\nStored days older than that are dropped, and the backtest is rebuilt from TradingView's figures. Do this only after checking that TradingView's new figures are right.`
+                : `Use TradingView's figures for ${n} on the disputed days, in place of the stored ones?` + (nse === 'stored' ? "\n\nNSE's official file agrees with the stored figures, not TradingView's." : '');
+            if (confirm(ask)) stRefresh({ [kind]: [ticker] });
+        }
+
+        async function stRefresh(fix) {
             stMsg('');
             try {
-                const r = await fetch(ST_API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ draws: 200 }) });
+                const r = await fetch(ST_API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ draws: 200 }, fix || {})) });
                 const d = await r.json().catch(() => ({}));
                 if (!r.ok && r.status !== 409) { stMsg(d.error || 'Could not start the update', true); return; }
             } catch (e) { stMsg('Could not start the update: ' + e.message, true); return; }
@@ -3042,6 +3053,37 @@
             return stData ? `Prices through ${stDate(stData.prices_last_day)} · updated ${dipWhen(stData.generated_at)}${stData.trigger === 'schedule' ? ' (scheduled)' : ''}` : '';
         }
 
+        // What the last update's price check held back or corrected (dip_prices._merge), on both Dip tabs.
+        function stPriceNote(id) {
+            const el = document.getElementById(id), pc = stData && stData.price_check;
+            const name = t => DIP_NAMES[t] || t, day = d => stDate(d);
+            const fmt = v => v == null ? 'removed' : Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            let html = '', amber = false;
+            if (pc && pc.held && pc.held.length) {
+                amber = true;
+                const nseSays = { stored: " NSE's official file agrees with the stored prices, so TradingView's data looks wrong.",
+                    tradingview: " NSE's official file agrees with TradingView's new figures.", neither: " NSE's official file matches neither." };
+                const line = h => {
+                    const n = escapeHtml(name(h.index)), by = h.worst_pct == null ? 'a day missing' : 'by up to ' + h.worst_pct + '%';
+                    const ok = /^[A-Z0-9_]+$/.test(h.index), nse = h.nse in nseSays ? h.nse : '';
+                    const btn = !ok ? '' : `<button class="ml-2 px-2 py-0.5 rounded border border-amber-400/60 hover:bg-amber-500/20 text-xs" onclick="stFixPrices('${h.fix === 'replace' ? 'replace' : 'accept'}', '${h.index}', '${nse}')">` +
+                        (h.fix === 'replace' ? `Replace ${n}'s history with TradingView's` : `Use TradingView's figures for ${n}`) + '</button>';
+                    if (h.kind === 'series') return `${n}: TradingView's figures differ from the stored ones on ${h.days.length} of the last ${h.checked} days (${by}), so the whole series looks changed and nothing was patched.${nseSays[h.nse] || ''}${btn}`;
+                    if (h.kind === 'latest') return `${n}: TradingView's latest figures moved away from the stored ones on ${h.days.map(day).join(', ')} (${by}), and NSE's official file confirms the stored ones, so its new figures can't be trusted either.${btn}`;
+                    return `${n}: TradingView's figures differ from the stored ones on ${h.days.map(day).join(', ')} (${by}), and NSE's official files couldn't settle it.${btn}`;
+                };
+                html = `<strong>Prices held at ${day(stData.prices_last_day)}.</strong> Every index stays at that close until this is resolved; each update checks again.` +
+                    pc.held.map(h => `<div class="mt-1">${line(h)}</div>`).join('');
+            } else if (pc && pc.corrected && pc.corrected.length) {
+                html = 'This update corrected stored prices: ' + pc.corrected.map(c =>
+                    `${escapeHtml(name(c.index))} on ${day(c.day)}, close ${fmt(c.close_was)} → ${fmt(c.close_now)} (${c.by === 'NSE' ? "NSE's official figure" : "TradingView's newer figure"})`).join('; ') + '.';
+            }
+            el.innerHTML = html;
+            el.classList.toggle('hidden', !html);
+            el.classList.toggle('border-amber-500/40', amber); el.classList.toggle('bg-amber-500/10', amber); el.classList.toggle('text-amber-200', amber);
+            el.classList.toggle('border-slate-600', !amber); el.classList.toggle('text-slate-300', !amber);
+        }
+
         // ---- backtest tab: one explorer, three strategy families ----
         function dxSelect(v) {
             dxSel = v;
@@ -3065,6 +3107,7 @@
             }
             empty.classList.add('hidden'); body.classList.remove('hidden');
             document.getElementById('st-asof').textContent = stAsof();
+            stPriceNote('st-prices');
             const selected = stStrat();
             if (!selected) {
                 body.classList.add('hidden'); empty.classList.remove('hidden');
@@ -3283,6 +3326,7 @@
             }
             empty.classList.add('hidden'); body.classList.remove('hidden');
             document.getElementById('lv-asof').textContent = stAsof();
+            stPriceNote('lv-prices');
             const opt = s => `<option value="${s.id}" ${s.id === lvSel ? 'selected' : ''}>${escapeHtml(stLabel(s))}${s.id === stActive.active ? '  · forward testing' : ''}</option>`;
             const acct = stData.strategies.filter(s => s.kind === 'account'), lakh = stData.strategies.filter(s => s.kind === 'lakh');
             document.getElementById('lv-sel').innerHTML = `<optgroup label="Account strategies (fixed account, idle cash in a liquid fund)">${acct.map(opt).join('')}</optgroup>
@@ -3478,7 +3522,7 @@
             document.getElementById('lv-log').innerHTML = rows.length ? stTable(['Close', 'Forward testing?', 'What the rules said'],
                 rows.map(r => [stDate(r.as_of) + (s.cfg?.sizing === 'hybrid' && r.as_of < s.forward.from ? ' · before Hybrid' : ''), r.active ? '<span class="text-emerald-400">yes</span>' : '<span class="text-slate-500">no</span>',
                     (r.actions || []).length ? r.actions.map(act).join(' · ') : '<span class="text-slate-500">no trades</span>']))
-                : `<p class="text-sm text-slate-500">Starts with the close on ${stDate((s.forward && s.forward.from) || stData.frozen_on)}, whose orders fill in the first forward session. Each evening's update records what every strategy's rules said at that close.</p>`;
+                : `<p class="text-sm text-slate-500">Starts with the close on ${stDate((s.forward && s.forward.from) || stData.frozen_on)}, whose orders fill in the first forward session. Each day's update records what every strategy's rules said at that close.</p>`;
         }
 
         function lvRenderRules() {
