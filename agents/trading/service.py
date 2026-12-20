@@ -16,11 +16,13 @@ Nothing is sent to the broker without your approval: a buy waiting for cash goes
 import datetime as dt
 import json
 import os
+import re
 import threading
 import time
 
 from agents.trading import etfs, notify, planner, store
-from agents.trading.dhan import FINAL, Dhan, DhanError, instrument, parse_expiry, token_expiry
+from agents.trading.dhan import (FINAL, Dhan, DhanError, generate_token, instrument, parse_expiry, parse_totp_secret,
+                                 token_expiry, totp_code)
 from agents.trading.notify import rs
 
 ACTIVE = ("approved", "scheduled", "awaiting_funds", "placing", "placed")
@@ -30,6 +32,10 @@ _WATCH = {"started": False, "last": {}}
 
 class NotConnected(Exception):
     pass
+
+
+class TotpWait(NotConnected):
+    """An automatic PIN + TOTP login was tried less than TOTP_GAP ago: try again later."""
 
 
 def ist():
@@ -76,6 +82,12 @@ def broker(settings=None):
     if st["mode"] != "dhan":
         raise NotConnected("trading is off")
     t = token_info()
+    dead = not t.get("token") or (t.get("expiry") and t["expiry"] < time.time())
+    if dead and not t.get("disconnected") and totp_info()["set"]:
+        try:   # log in by itself rather than wait for the watcher (spaced and paused like the watcher's attempts)
+            t = totp_login("a token was needed")
+        except Exception:
+            pass
     if not t.get("token"):
         raise NotConnected("Dhan is not connected")
     if t.get("expiry") and t["expiry"] < time.time():
@@ -92,6 +104,145 @@ def renew_token():
     save_token(r["accessToken"], r.get("dhanClientId") or t.get("client_id"), parse_expiry(r.get("expiryTime")),
                r.get("givenPowerOfAttorney"), how="renewed")
     return token_info()
+
+
+def disconnect():
+    """Forget the token and stop logging in by itself (PIN + TOTP stay saved; saving a token or logging in resumes)."""
+    store.set_secret("dhan_token", {"disconnected": True})
+    store.event("token", "Dhan disconnected")
+
+
+# ---------------------------------------------------------------------------
+# PIN + TOTP: Kagger logs in by itself when the daily renewal fails or the token has expired
+# ---------------------------------------------------------------------------
+
+TOTP_GAP = 600           # seconds between automatic logins
+TOTP_MAX_REFUSALS = 3    # this many refusals in a row pause automatic logins, so a wrong PIN can't lock the account
+_TOTP_LOCK = threading.Lock()
+_TOTP_LAST = {"at": 0.0}
+
+
+def totp_info():
+    """What the admin page may see: never the PIN or the secret."""
+    c = store.get_secret("dhan_totp") or {}
+    return {"set": bool(c.get("pin") and c.get("secret")), "paused": bool(c.get("paused")),
+            "refusals": c.get("refusals", 0), "last_error": c.get("last_error"), "last_login": c.get("last_login"),
+            "saved_at": c.get("saved_at")}
+
+
+def _totp_update(**kw):
+    c = store.get_secret("dhan_totp")
+    if c:
+        c.update(kw)
+        store.set_secret("dhan_totp", c)
+
+
+def _login_with(cid, pin, sec, how):
+    code = totp_code(sec["secret"], digits=sec.get("digits", 6), period=sec.get("period", 30))
+    r = generate_token(cid, pin, code)
+    save_token(r["accessToken"], r.get("dhanClientId") or cid, parse_expiry(r.get("expiryTime")),
+               r.get("givenPowerOfAttorney"), how=how)
+    return token_info()
+
+
+def save_totp(pin, secret_text, client_id=None):
+    """Check the PIN + TOTP secret by logging in once; keep them (encrypted) only if Dhan accepts them."""
+    pin = re.sub(r"\s", "", str(pin or ""))
+    if not pin.isdigit():
+        raise ValueError("the Dhan PIN is a number")
+    sec = parse_totp_secret(secret_text)
+    cid = str(client_id or store.get_settings().get("dhan_client_id") or token_info().get("client_id") or "").strip()
+    if not cid:
+        raise ValueError("enter your Dhan client ID first")
+    with _TOTP_LOCK:
+        _TOTP_LAST["at"] = time.time()
+        try:
+            t = _login_with(cid, pin, sec, how="PIN + TOTP")
+        except DhanError as e:
+            store.event("token", "PIN + TOTP not saved: Dhan refused the test login: %s" % e)
+            raise
+        store.set_secret("dhan_totp", {"pin": pin, **sec, "saved_at": time.time(), "last_login": time.time(),
+                                       "refusals": 0, "paused": False, "last_error": None})
+    store.set_settings({"dhan_client_id": cid})
+    store.event("token", "PIN + TOTP saved: Kagger logs in by itself when a renewal fails or the token expires")
+    return t
+
+
+def clear_totp():
+    store.set_secret("dhan_totp", None)
+    store.event("token", "PIN + TOTP removed")
+
+
+def totp_login(reason, manual=False):
+    """Log in with the saved PIN + TOTP. Automatic attempts are TOTP_GAP apart and stop after TOTP_MAX_REFUSALS
+    refusals in a row (network trouble and Dhan server errors don't count); a manual one always tries."""
+    with _TOTP_LOCK:
+        c = store.get_secret("dhan_totp") or {}
+        if not (c.get("pin") and c.get("secret")):
+            raise NotConnected("PIN + TOTP is not set up")
+        if not manual:
+            if c.get("paused"):
+                raise NotConnected("automatic Dhan login is paused (%s)" % (c.get("last_error") or "Dhan refused it"))
+            if time.time() - _TOTP_LAST["at"] < TOTP_GAP:
+                raise TotpWait("waiting before the next automatic Dhan login")
+        _TOTP_LAST["at"] = time.time()
+        cid = str(store.get_settings().get("dhan_client_id") or token_info().get("client_id") or "")
+        try:
+            t = _login_with(cid, c["pin"], c, how="PIN + TOTP")
+        except DhanError as e:
+            refused = e.code != "network" and not (e.status and e.status >= 500)
+            n = c.get("refusals", 0) + (1 if refused else 0)
+            paused = bool(c.get("paused")) or (refused and n >= TOTP_MAX_REFUSALS)
+            _totp_update(refusals=n, paused=paused, last_error=str(e)[:200])
+            store.event("token", "PIN + TOTP login failed (%s): %s" % (reason, e))
+            if paused and not c.get("paused"):
+                notify.send("totp-paused:%d" % int(time.time()), "Kagger: automatic Dhan login paused",
+                            ["Dhan refused Kagger's PIN + TOTP login %d times in a row. Last answer: %s" % (n, e),
+                             "Automatic logins are paused so a wrong PIN can't lock your Dhan account.",
+                             "If you changed your Dhan PIN or reset TOTP, enter the new ones under Connection in the "
+                             "admin page. Otherwise press 'Log in with PIN + TOTP now' there."])
+            raise
+        _totp_update(refusals=0, paused=False, last_error=None, last_login=time.time())
+        store.event("token", "new Dhan token from PIN + TOTP (%s), valid until %s" % (reason, _fmt_ts(t.get("expiry"))))
+        return t
+
+
+def keep_token(st, today):
+    """The watcher's token step (every 10 minutes): renew in the token's last 3 hours; if that fails, or the token
+    has expired or gone, log in with PIN + TOTP when it's set up; tell you (once a day) only when nothing worked."""
+    t = token_info()
+    if t.get("disconnected"):
+        return
+    left = (t["expiry"] - time.time()) if t.get("token") and t.get("expiry") else None
+    if t.get("token") and (left is None or left >= 3 * 3600):
+        return
+    if t.get("token") and left > 0:
+        if not st.get("auto_renew") and not totp_info()["set"]:
+            return
+        if st.get("auto_renew"):
+            try:
+                renew_token()
+                return
+            except Exception as e:
+                store.event("token", "renew failed: %s" % e)
+        why = "renewal failed" if st.get("auto_renew") else "token about to expire"
+    else:
+        why = "token expired" if t.get("token") else "no token"
+    if totp_info()["set"]:
+        try:
+            totp_login(why)
+            return
+        except TotpWait:
+            return   # tried moments ago (by the watcher or a page load): the next tick tries again
+        except Exception:
+            pass     # failed or paused: logged by totp_login
+    if t.get("token") and left <= 0:
+        how = ("Automatic login with PIN + TOTP didn't work either: check Connection in the admin page."
+               if totp_info()["set"] else
+               "Reconnect Dhan in the admin page. Set up PIN + TOTP there and Kagger logs in by itself next time.")
+        notify.send("expired:%s" % today, "Kagger: Dhan token expired",
+                    ["Your Dhan login token expired at %s, so Kagger can't check cash or place approved orders." % _fmt_ts(t["expiry"]),
+                     how])
 
 
 # ---------------------------------------------------------------------------
@@ -655,18 +806,10 @@ def watcher_tick(now=None):
     hm = (now.hour, now.minute)
 
     if st["mode"] == "dhan" and _every("token", 600):
-        t = token_info()
-        if t.get("token") and t.get("expiry"):
-            left = t["expiry"] - time.time()
-            if 0 < left < 3 * 3600 and st.get("auto_renew"):
-                try:
-                    renew_token()
-                except Exception as e:
-                    store.event("token", "renew failed: %s" % e)
-            elif left <= 0:
-                notify.send("expired:%s" % today, "Kagger: Dhan token expired",
-                            ["Your Dhan login token expired at %s. Reconnect Dhan in the admin page so Kagger can "
-                             "check cash and place approved orders." % _fmt_ts(t["expiry"])])
+        try:
+            keep_token(st, today)
+        except Exception as e:
+            store.log("token: %s: %s" % (type(e).__name__, e))
 
     if _every("sync", 300):
         try:
@@ -772,7 +915,9 @@ def state():
     t = token_info()
     out = {"settings": st, "strategies": account_strategies(),
            "token": {"connected": bool(t.get("token")), "expiry": t.get("expiry"), "client_id": t.get("client_id"),
-                     "poa": t.get("poa"), "how": t.get("how"), "expired": bool(t.get("expiry") and t["expiry"] < time.time())},
+                     "poa": t.get("poa"), "how": t.get("how"), "expired": bool(t.get("expiry") and t["expiry"] < time.time()),
+                     "disconnected": bool(t.get("disconnected"))},
+           "totp": totp_info(),
            "has_app_secret": bool(store.get_secret("dhan_app_secret")), "now_ist": ist().isoformat()}
     s = load_report(st["strategy"])
     out["report"] = None if not s else {"as_of": s["signal"]["as_of"], "next_session": s["signal"]["next_session"],

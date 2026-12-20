@@ -4248,7 +4248,7 @@
             const conn = st.mode === 'off' ? 'Off' : st.mode === 'sim' ? 'Simulated broker'
                 : t.connected ? (t.expired ? '<span class="text-red-400">Token expired</span>' : 'Dhan connected') : '<span class="text-amber-300">Dhan not connected</span>';
             const connSub = st.mode === 'dhan' && t.connected
-                ? `Client ${tlEsc(t.client_id || '')} · token until ${trWhen(t.expiry)}${t.poa === true ? ' · DDPI on' : t.poa === false ? ' · DDPI off: sells need CDSL T-PIN' : ''}`
+                ? `Client ${tlEsc(t.client_id || '')} · token until ${trWhen(t.expiry)}${d.totp && d.totp.set ? (d.totp.paused ? ' · auto-login paused' : ' · auto-login on') : ''}${t.poa === true ? ' · DDPI on' : t.poa === false ? ' · DDPI off: sells need CDSL T-PIN' : ''}`
                 : (d.broker_error && st.mode !== 'off' ? tlEsc(d.broker_error) : st.mode === 'off' ? 'Turn on in Connection' : '');
             const strat = (d.strategies.find(s => s.id === st.strategy) || {}).label || st.strategy;
             h += `<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">` +
@@ -4362,19 +4362,21 @@
                     ${[['off', 'Off'], ['sim', 'Simulated broker (dry run)'], ['dhan', 'Dhan (live)']].map(([v, l]) => `<option value="${v}" ${st.mode === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
                 <div><label class="block text-xs text-slate-400 mb-1">Dhan client ID</label><input id="tr-cid" class="${trIn} w-36" value="${tlEsc(st.dhan_client_id || '')}"></div>
             </div>
-            <p class="text-slate-300 font-medium mb-1">Option 1: Dhan login (API key + secret; best)</p>
-            <p class="text-xs text-slate-400 mb-2">On web.dhan.co › Profile › Trading &amp; Data APIs, create an API key with this redirect URL: <code class="text-slate-300">${tlEsc(cb)}</code>. Paste the key and secret here, then log in with Dhan. The token lasts 24 hours; Kagger renews it before it lapses${st.auto_renew ? '' : ' (auto-renew is off in Settings)'}.</p>
+            <p class="text-slate-300 font-medium mb-1">Option 1: paste an access token (start here)</p>
+            <p class="text-xs text-slate-400 mb-2">Generate one on web.dhan.co › Profile › Trading &amp; Data APIs. It lasts 24 hours, and Kagger renews it in its last 3 hours every day${st.auto_renew ? '' : ' (auto-renew is off in Settings)'}, so you paste it once. Dhan only renews a token that is still active: if every renewal fails, it lapses, unless PIN + TOTP is set up.</p>
+            <div class="flex flex-wrap items-end gap-3 mb-4">
+                <textarea id="tr-token" rows="2" class="${trIn} w-full max-w-xl" placeholder="access token"></textarea>
+                <button onclick="trSaveToken()" class="${trBtn} bg-slate-700 hover:bg-slate-600">Save token</button>
+            </div>
+            <p class="text-slate-300 font-medium mb-1">Option 2: automatic login with PIN + TOTP (no daily steps)</p>
+            ${trTotp(d)}
+            <p class="text-slate-300 font-medium mb-1">Option 3: Dhan login with an API key</p>
+            <p class="text-xs text-slate-400 mb-2">The key lasts 12 months, but Dhan asks you to log in on its site (with OTP or PIN) for every new token, and it only documents renewal for tokens made on Dhan Web. On web.dhan.co › Profile › Trading &amp; Data APIs, create an API key with this redirect URL: <code class="text-slate-300">${tlEsc(cb)}</code>. Paste the key and secret here, then log in with Dhan.</p>
             <div class="flex flex-wrap items-end gap-3 mb-4">
                 <div><label class="block text-xs text-slate-400 mb-1">API key</label><input id="tr-appid" class="${trIn} w-56" value="${tlEsc(st.dhan_app_id || '')}"></div>
                 <div><label class="block text-xs text-slate-400 mb-1">API secret</label><input id="tr-secret" type="password" autocomplete="off" class="${trIn} w-56" placeholder="${d.has_app_secret ? 'saved (leave blank to keep)' : ''}"></div>
                 <button onclick="trSaveKeys()" class="${trBtn} bg-slate-700 hover:bg-slate-600">Save</button>
                 <a href="${TR_API}/dhan/connect" class="${trBtn} bg-blue-600 hover:bg-blue-700">Log in with Dhan</a>
-            </div>
-            <p class="text-slate-300 font-medium mb-1">Option 2: paste an access token</p>
-            <p class="text-xs text-slate-400 mb-2">Generate one on web.dhan.co › Profile › Trading &amp; Data APIs. It lasts 24 hours.</p>
-            <div class="flex flex-wrap items-end gap-3 mb-4">
-                <textarea id="tr-token" rows="2" class="${trIn} w-full max-w-xl" placeholder="access token"></textarea>
-                <button onclick="trSaveToken()" class="${trBtn} bg-slate-700 hover:bg-slate-600">Save token</button>
             </div>
             <div class="flex flex-wrap gap-3 mb-3">
                 ${t.connected ? `<button onclick="trDo('Renew token', () => trApi('/renew', {}))" class="${trBtn} bg-slate-700 hover:bg-slate-600">Renew token now</button>
@@ -4385,6 +4387,26 @@
             <div id="tr-ip" class="text-xs text-slate-400"></div>
             <p class="text-xs text-slate-500 mt-2">Dhan accepts orders only from a static IP you whitelist (two slots; a change locks for 7 days). Reading holdings, cash and order status works from anywhere. ` +
                 `If the server’s IP isn’t whitelisted yet, use “Done in Dhan” after placing an approved order yourself.</p>`;
+        }
+
+        function trTotp(d) {
+            const z = d.totp || {};
+            const help = `<p class="text-xs text-slate-400 mb-2">Kagger renews the token as usual and logs in by itself with your Dhan PIN and a TOTP code only when a renewal fails or the token has expired, so it never stops. ` +
+                `To set up: on Dhan Web › DhanHQ Trading APIs › <em>Setup TOTP</em>, confirm with the OTP, and when the QR code shows, also copy the text code shown with it. Add it to your authenticator app and paste it here. ` +
+                `Kagger tests it by logging in once, then keeps the PIN and code encrypted on the server; they are never shown again. Three refusals in a row pause it, so a wrong PIN can’t lock your Dhan account.</p>`;
+            const form = `<div class="flex flex-wrap items-end gap-3 mb-4">
+                <div><label class="block text-xs text-slate-400 mb-1">Dhan PIN</label><input id="tr-pin" type="password" inputmode="numeric" autocomplete="off" class="${trIn} w-28"></div>
+                <div><label class="block text-xs text-slate-400 mb-1">TOTP secret (text code, or the otpauth:// link)</label><input id="tr-totp" type="password" autocomplete="off" spellcheck="false" class="${trIn} w-80"></div>
+                <button onclick="trSaveTotp()" class="${trBtn} bg-blue-600 hover:bg-blue-700">${z.set ? 'Replace and test' : 'Save and test'}</button>
+            </div>`;
+            if (!z.set) return help + form;
+            const status = z.paused
+                ? `<p class="text-sm text-red-400 mb-2">Set up, but paused after ${dipInt(z.refusals)} refusals in a row: ${tlEsc(z.last_error || '')}. If you changed your PIN or reset TOTP, enter the new ones below; otherwise log in now.</p>`
+                : `<p class="text-sm text-emerald-400 mb-2">On. Last login with PIN + TOTP: ${trWhen(z.last_login)}.${z.last_error ? ` <span class="text-amber-300">Last try failed: ${tlEsc(z.last_error)}</span>` : ''}</p>`;
+            return status + `<div class="flex flex-wrap gap-3 mb-3">
+                <button onclick="trDo('Log in with PIN + TOTP', async () => { await trApi('/dhan/totp-login', {}); return 'Logged in: new token saved.'; })" class="${trBtn} bg-slate-700 hover:bg-slate-600">Log in with PIN + TOTP now</button>
+                <button onclick="if (confirm('Remove your PIN + TOTP from Kagger? The daily renewal keeps working; if it ever fails you will need to paste a new token.')) trDo('Remove PIN + TOTP', () => trApi('/dhan/totp', {}, 'DELETE'))" class="${trBtn} bg-slate-700 hover:bg-slate-600">Remove</button>
+            </div>` + help + form;
         }
 
         function trSettings(d) {
@@ -4460,6 +4482,12 @@
         function trSaveToken() {
             const token = document.getElementById('tr-token').value.trim(), client_id = document.getElementById('tr-cid').value.trim();
             trDo('Save token', async () => { const r = await trApi('/token', { token, client_id }); return r.ok ? 'Token saved and accepted by Dhan.' : r.error; });
+        }
+        function trSaveTotp() {
+            const pin = document.getElementById('tr-pin').value.trim(), secret = document.getElementById('tr-totp').value.trim(),
+                client_id = document.getElementById('tr-cid').value.trim();
+            if (!pin || !secret) { trMsg('Enter your Dhan PIN and the TOTP secret.', 'err'); return; }
+            trDo('PIN + TOTP', async () => { await trApi('/dhan/totp', { pin, secret, client_id }); return 'Dhan accepted the login: PIN + TOTP saved, and a new token is in place.'; });
         }
         function trSaveSettings() {
             const v = id => document.getElementById('tr-s-' + id);

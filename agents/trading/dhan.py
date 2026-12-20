@@ -1,13 +1,19 @@
 """
 dhan.py - DhanHQ v2 REST client for one individual account (plain requests, no SDK).
 
-From Dhan's docs (docs.dhanhq.co, export of 2026-11-25):
+From Dhan's docs (docs.dhanhq.co, export of 2026-11-25; authentication pages read 2026-12-20):
   * Every call sends the header access-token; the token lasts 24 hours. GET /v2/RenewToken (headers access-token,
-    dhanClientId) renews an active token for another 24 hours; an expired one has to be generated again.
-  * Getting a token: generate it on web.dhan.co (Profile > Trading & Data APIs), or the API key + secret consent flow:
-    POST auth.dhan.co/app/generate-consent?client_id=.. (headers app_id, app_secret) -> consentAppId; the browser
-    opens auth.dhan.co/login/consentApp-login?consentAppId=..; Dhan redirects to your redirect URL with ?tokenId=..;
-    POST auth.dhan.co/app/consumeApp-consent?tokenId=.. (same headers) -> accessToken, expiryTime.
+    dhanClientId) renews "a currently active token generated from Dhan Web" for another 24 hours; an expired one
+    can't be renewed.
+  * Getting a token, three ways:
+    - generate it on web.dhan.co (Profile > Trading & Data APIs);
+    - PIN + TOTP (once TOTP is set up on Dhan Web > DhanHQ Trading APIs > Setup TOTP):
+      POST auth.dhan.co/app/generateAccessToken?dhanClientId=..&pin=..&totp=.. -> accessToken, expiryTime. No browser,
+      so the server can do it by itself;
+    - the API key + secret consent flow (the key lasts 12 months, but each token needs a browser login with 2FA):
+      POST auth.dhan.co/app/generate-consent?client_id=.. (headers app_id, app_secret) -> consentAppId; the browser
+      opens auth.dhan.co/login/consentApp-login?consentAppId=..; Dhan redirects to your redirect URL with ?tokenId=..;
+      POST auth.dhan.co/app/consumeApp-consent?tokenId=.. (same headers) -> accessToken, expiryTime.
   * Placing, modifying and cancelling orders only works from a whitelisted static IP (two slots, locked 7 days after
     a change). Reads (holdings, funds, order book) work from anywhere.
   * Market quotes need the paid Data API plan, so prices here come from holdings (lastTradedPrice) or TradingView.
@@ -169,6 +175,69 @@ def consume_consent(app_id, app_secret, token_id):
     if r.status_code >= 400:
         _raise(r)
     return r.json()
+
+
+# ---------------------------------------------------------------------------
+# PIN + TOTP (no browser: lets the server get a new token by itself)
+# ---------------------------------------------------------------------------
+
+def parse_totp_secret(text):
+    """The base32 secret Dhan shows under the QR code (spaces allowed), or a whole otpauth:// link.
+    Returns {"secret", "digits", "period"}; raises ValueError if it isn't a usable secret."""
+    import base64
+    from urllib.parse import parse_qs, urlparse
+    text = str(text or "").strip()
+    digits, period = 6, 30
+    if text.lower().startswith("otpauth://"):
+        qs = parse_qs(urlparse(text).query)
+        if (qs.get("algorithm") or ["SHA1"])[0].upper() != "SHA1":
+            raise ValueError("only SHA1 TOTP codes are supported")
+        digits = int((qs.get("digits") or [6])[0])
+        period = int((qs.get("period") or [30])[0])
+        text = (qs.get("secret") or [""])[0]
+    secret = re.sub(r"[\s-]", "", text).upper().rstrip("=")
+    if not re.fullmatch(r"[A-Z2-7]{16,}", secret):
+        raise ValueError("that doesn't look like a TOTP secret (letters A-Z and digits 2-7, usually 16 or 32 of them)")
+    base64.b32decode(secret + "=" * (-len(secret) % 8))
+    return {"secret": secret, "digits": digits, "period": period}
+
+
+def totp_code(secret, at=None, digits=6, period=30):
+    """RFC 6238 code (HMAC-SHA1), the same one an authenticator app shows for this secret."""
+    import base64
+    import hashlib
+    import hmac
+    import struct
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8), casefold=True)
+    counter = int((time.time() if at is None else at) // period)
+    h = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+    o = h[-1] & 0x0F
+    return str((struct.unpack(">I", h[o:o + 4])[0] & 0x7FFFFFFF) % 10 ** digits).zfill(digits)
+
+
+def generate_token(client_id, pin, totp):
+    """A fresh 24-hour token from client ID + PIN + current TOTP code: {accessToken, expiryTime, givenPowerOfAttorney, ..}.
+    Errors never carry the PIN: the request URL (which holds it) is kept out of every message."""
+    try:
+        r = requests.post("%s/app/generateAccessToken" % AUTH, params={"dhanClientId": client_id, "pin": pin, "totp": totp},
+                          headers={"Accept": "application/json"}, timeout=20)
+    except requests.RequestException as e:
+        raise DhanError("network", "could not reach Dhan's login service (%s)" % type(e).__name__)
+    try:
+        if r.status_code >= 400:
+            _raise(r)
+        j = r.json() if r.content else {}
+    except DhanError as e:
+        msg = (e.message or "").replace(str(pin), "****") if pin else e.message
+        raise DhanError(e.code, msg, e.status)
+    except ValueError:
+        raise DhanError("HTTP %d" % r.status_code, "Dhan's login service sent something that isn't JSON", r.status_code)
+    if not isinstance(j, dict) or not j.get("accessToken"):
+        j = j if isinstance(j, dict) else {}
+        msg = j.get("errorMessage") or j.get("message") or j.get("remarks") or "no token in the reply"
+        raise DhanError(j.get("errorCode") or j.get("status") or "login", str(msg).replace(str(pin), "****")[:200],
+                        r.status_code)
+    return j
 
 
 def token_expiry(token):

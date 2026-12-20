@@ -79,9 +79,37 @@ def register_trading_routes(app, check_admin_auth, start_watcher=True):
         err = guard()
         if err:
             return err
-        store.set_secret("dhan_token", None)
-        store.event("token", "Dhan disconnected")
+        service.disconnect()
         return jsonify({"ok": True})
+
+    @app.route("/api/admin/trading/dhan/totp", methods=["POST", "DELETE"])
+    def trading_dhan_totp():
+        """Save PIN + TOTP secret (checked by logging in once; kept only if Dhan accepts them), or remove them."""
+        err = guard()
+        if err:
+            return err
+        if request.method == "DELETE":
+            service.clear_totp()
+            return jsonify({"ok": True})
+        body = request.get_json(silent=True) or {}
+        try:
+            t = service.save_totp(body.get("pin"), body.get("secret"), (body.get("client_id") or "").strip() or None)
+        except ValueError as e:
+            return fail(e)
+        except DhanError as e:
+            return fail("Dhan refused the login, so nothing was saved: %s" % e)
+        return jsonify({"ok": True, "expiry": t.get("expiry")})
+
+    @app.route("/api/admin/trading/dhan/totp-login", methods=["POST"])
+    def trading_dhan_totp_login():
+        err = guard()
+        if err:
+            return err
+        try:
+            t = service.totp_login("you pressed log in", manual=True)
+            return jsonify({"ok": True, "expiry": t.get("expiry")})
+        except Exception as e:
+            return fail(e)
 
     @app.route("/api/admin/trading/dhan/connect", methods=["GET"])
     def trading_dhan_connect():
