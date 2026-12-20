@@ -1,0 +1,801 @@
+"""
+service.py - the trading flow for your account: batches, approval, placement, fills, cash nudges, the watcher.
+
+Order states
+  proposed        in a batch, waiting for your approval
+  skipped         you unticked it
+  scheduled       approved; a sell due at a close, placed at 15:15 IST that day
+  awaiting_funds  approved buy that the cash in Dhan can't cover yet (you get told how much to add)
+  placing/placed  sent to the broker (after-market order when the market is shut, a day order when it is open)
+  traded / part_filled / rejected / cancelled / expired / manual (you placed it yourself in Dhan)
+
+Nothing is sent to the broker without your approval: a buy waiting for cash goes in only when you press
+"Place ready orders" after adding funds (the watcher tells you when the cash is there).
+"""
+
+import datetime as dt
+import json
+import os
+import threading
+import time
+
+from agents.trading import etfs, notify, planner, store
+from agents.trading.dhan import FINAL, Dhan, DhanError, instrument, parse_expiry, token_expiry
+from agents.trading.notify import rs
+
+ACTIVE = ("approved", "scheduled", "awaiting_funds", "placing", "placed")
+_REPORT = {"mtime": None, "data": None}
+_WATCH = {"started": False, "last": {}}
+
+
+class NotConnected(Exception):
+    pass
+
+
+def ist():
+    return dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)
+
+
+def market_open(now=None):
+    now = now or ist()
+    return now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
+
+
+# ---------------------------------------------------------------------------
+# broker and token
+# ---------------------------------------------------------------------------
+
+def token_info():
+    t = store.get_secret("dhan_token") or {}
+    if t.get("token") and not t.get("expiry"):
+        t["expiry"] = token_expiry(t["token"])
+    return t
+
+
+def save_token(token, client_id=None, expiry=None, poa=None, how="pasted"):
+    client_id = client_id or store.get_settings().get("dhan_client_id") or ""
+    expiry = expiry or token_expiry(token)
+    store.set_secret("dhan_token", {"token": token.strip(), "client_id": str(client_id), "expiry": expiry, "poa": poa,
+                                    "saved_at": time.time(), "how": how})
+    if client_id:
+        store.set_settings({"dhan_client_id": str(client_id)})
+    store.event("token", "Dhan token saved (%s), valid until %s" % (how, _fmt_ts(expiry)))
+
+
+def _fmt_ts(ts):
+    if not ts:
+        return "unknown"
+    return (dt.datetime.utcfromtimestamp(ts) + dt.timedelta(hours=5, minutes=30)).strftime("%d %b %H:%M IST")
+
+
+def broker(settings=None):
+    st = settings or store.get_settings()
+    if st["mode"] == "sim":
+        from agents.trading.sim import Sim
+        return Sim()
+    if st["mode"] != "dhan":
+        raise NotConnected("trading is off")
+    t = token_info()
+    if not t.get("token"):
+        raise NotConnected("Dhan is not connected")
+    if t.get("expiry") and t["expiry"] < time.time():
+        raise NotConnected("the Dhan token expired at %s" % _fmt_ts(t["expiry"]))
+    return Dhan(t["token"], t.get("client_id") or st.get("dhan_client_id"))
+
+
+def renew_token():
+    t = token_info()
+    b = Dhan(t["token"], t.get("client_id"))
+    r = b.renew() or {}
+    if not r.get("accessToken"):
+        raise DhanError("renew", "Dhan returned no token")
+    save_token(r["accessToken"], r.get("dhanClientId") or t.get("client_id"), parse_expiry(r.get("expiryTime")),
+               r.get("givenPowerOfAttorney"), how="renewed")
+    return token_info()
+
+
+# ---------------------------------------------------------------------------
+# strategy report (dip_live's latest.json)
+# ---------------------------------------------------------------------------
+
+def load_report(sid):
+    from agents.cosmic_backtest import dip_live
+    path = os.path.join(dip_live.live_dir(), "latest.json")
+    if not os.path.exists(path):
+        return None
+    m = os.path.getmtime(path)
+    if _REPORT["mtime"] != m:
+        with open(path, encoding="utf-8") as f:
+            _REPORT.update(mtime=m, data=json.load(f))
+    for s in _REPORT["data"].get("strategies", []):
+        if s["id"] == sid and s.get("kind") == "account":
+            return s
+    return None
+
+
+def account_strategies():
+    from agents.cosmic_backtest import dip_live
+    return [{"id": s["id"], "label": s["label"]} for s in dip_live.STRATEGIES if s["kind"] == "account"]
+
+
+# ---------------------------------------------------------------------------
+# rows
+# ---------------------------------------------------------------------------
+
+def _order_row(o):
+    o = dict(o)
+    for k in ("allocs", "info"):
+        try:
+            o[k] = json.loads(o[k]) if o.get(k) else ([] if k == "allocs" else {})
+        except Exception:
+            o[k] = [] if k == "allocs" else {}
+    return o
+
+
+def batch(bid):
+    b = store.q("SELECT * FROM batches WHERE id = ?", (bid,), one=True)
+    if not b:
+        return None
+    b["info"] = json.loads(b["info"]) if b.get("info") else {}
+    b["orders"] = [_order_row(o) for o in store.q("SELECT * FROM orders WHERE batch_id = ? ORDER BY side DESC, priority, id", (bid,))]
+    return b
+
+
+def open_lots(strategy):
+    return store.q("SELECT * FROM lots WHERE strategy = ? AND status = 'open' ORDER BY opened_on, id", (strategy,))
+
+
+def all_lots(strategy):
+    return store.q("SELECT * FROM lots WHERE strategy = ? ORDER BY status DESC, opened_on DESC, id DESC", (strategy,))
+
+
+def active_orders(strategy):
+    return [_order_row(o) for o in store.q(
+        "SELECT o.* FROM orders o JOIN batches b ON b.id = o.batch_id WHERE b.strategy = ? AND o.status IN (%s)"
+        % ",".join("?" * len(ACTIVE)), (strategy,) + ACTIVE)]
+
+
+def _set_order(oid, **kw):
+    kw["updated_at"] = time.time()
+    for k in ("allocs", "info"):
+        if k in kw and not isinstance(kw[k], str):
+            kw[k] = json.dumps(kw[k], default=str)
+    store.run("UPDATE orders SET %s WHERE id = ?" % ", ".join("%s = ?" % k for k in kw), tuple(kw.values()) + (oid,))
+
+
+def _set_batch(bid, **kw):
+    kw["updated_at"] = time.time()
+    if "info" in kw and not isinstance(kw["info"], str):
+        kw["info"] = json.dumps(kw["info"], default=str)
+    store.run("UPDATE batches SET %s WHERE id = ?" % ", ".join("%s = ?" % k for k in kw), tuple(kw.values()) + (bid,))
+
+
+def _insert_batch(strategy, kind, plan, info):
+    now = time.time()
+    bid = store.run("INSERT INTO batches (strategy, kind, as_of, session, status, created_at, updated_at, info) "
+                    "VALUES (?, ?, ?, ?, 'proposed', ?, ?, ?)",
+                    (strategy, kind, plan["as_of"], plan["session"], now, now, json.dumps(info, default=str)))
+    for o in plan["orders"]:
+        store.run("INSERT INTO orders (batch_id, side, idx, etf, qty, ref_price, limit_price, value, timing, status, "
+                  "priority, reason, allocs, selected, info, created_at, updated_at) VALUES "
+                  "(?, ?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?, ?, ?, ?, ?, ?)",
+                  (bid, o["side"], o.get("idx"), o["etf"], o["qty"], o.get("ref_price"), o.get("limit_price"), o["value"],
+                   o["timing"], o.get("priority", 0), o.get("reason"), json.dumps(o.get("allocs") or []),
+                   1 if o.get("selected", True) else 0, json.dumps(o.get("info") or {}, default=str), now, now))
+    return bid
+
+
+# ---------------------------------------------------------------------------
+# market context: holdings, prices, ETF picks
+# ---------------------------------------------------------------------------
+
+class Ctx:
+    def __init__(self, st, strategy, need_broker=False):
+        self.st, self.strategy = st, strategy
+        self.b, self.err, self.holdings, self.funds = None, None, [], None
+        try:
+            self.b = broker(st)
+            self.holdings = self.b.holdings()
+            self.funds = self.b.funds()
+        except (NotConnected, DhanError) as e:
+            self.err = str(e)
+            if need_broker:
+                raise
+        except Exception as e:
+            self.err = "%s: %s" % (type(e).__name__, e)
+            if need_broker:
+                raise
+        self.ltp = {h["symbol"].upper(): h["ltp"] for h in self.holdings if h.get("ltp")}
+        self._px = {}
+        self.lots = open_lots(strategy)
+        self.every_lot = all_lots(strategy)
+
+    def notional(self):
+        return planner.notional(self.st, self.every_lot, self.price)
+
+    def price(self, sym):
+        if not sym:
+            return None
+        sym = sym.upper()
+        if sym not in self._px:
+            p = etfs.prices([sym], self.ltp).get(sym)
+            self._px[sym] = p["price"] if p else None
+        return self._px[sym]
+
+    def held_symbols(self, idx=None):
+        out = {l["etf"].upper() for l in self.lots if idx is None or l["idx"] == idx}
+        out |= {h["symbol"].upper() for h in self.holdings if idx is None or etfs.index_of(h["symbol"]) == idx}
+        return out
+
+    def pick(self, idx, value, held=None):
+        return etfs.pick(idx, value, held if held is not None else self.held_symbols(idx))
+
+
+# ---------------------------------------------------------------------------
+# building batches
+# ---------------------------------------------------------------------------
+
+def _cash_for(bid, available):
+    b = batch(bid)
+    return planner.cash_check(b["orders"], available) if available is not None else None
+
+
+def _order_line(o):
+    when = {"open": "at the open", "close": "at the close"}.get(o["timing"], o["timing"])
+    return "%s %s %s (about %s, limit %.2f) %s: %s" % (
+        o["side"], f"{o['qty']:,}", o["etf"], rs(o["value"]), o["limit_price"] or 0, when, o["reason"])
+
+
+def build_daily(force=False, send=True):
+    """After each close: tomorrow's orders for the strategy you follow. Once per close unless force."""
+    st = store.get_settings()
+    if st["mode"] == "off":
+        return None
+    s = load_report(st["strategy"])
+    if not s:
+        store.event("daily", "no live report for %s yet" % st["strategy"])
+        return None
+    as_of = s["signal"]["as_of"]
+    have = store.q("SELECT id FROM batches WHERE strategy = ? AND kind = 'daily' AND as_of = ?", (st["strategy"], as_of), one=True)
+    if have and not force:
+        return have["id"]
+    # older proposals nobody approved are replaced by this one (it carries their catch-ups)
+    for o in store.q("SELECT o.id FROM orders o JOIN batches b ON b.id = o.batch_id WHERE b.strategy = ? AND "
+                     "o.status = 'proposed'", (st["strategy"],)):
+        _set_order(o["id"], status="expired", error="replaced by the proposal for a later close")
+    store.run("UPDATE batches SET status = 'closed' WHERE strategy = ? AND status = 'proposed'", (st["strategy"],))
+
+    ctx = Ctx(st, st["strategy"])
+    busy = active_orders(st["strategy"])
+    busy_keys = {a.get("key") for o in busy if o["side"] == "BUY" for a in o["allocs"]}
+    busy_lots = {a.get("lot_id") for o in busy if o["side"] == "SELL" for a in o["allocs"]}
+    declined = {r["model_key"] for r in store.q("SELECT model_key FROM declined WHERE strategy = ?", (st["strategy"],))}
+    plan = planner.daily_plan(s, st, ctx.lots, declined, busy_keys, busy_lots, ctx.pick, ctx.price, ctx.notional())
+    bid = _insert_batch(st["strategy"], "daily", plan, {"notional": plan["notional"], "skipped": plan["skipped"],
+                                                        "broker_error": ctx.err, "label": s["label"]})
+    if not plan["orders"]:
+        _set_batch(bid, status="closed")
+        store.event("daily", "%s close: no orders for %s" % (as_of, plan["session"]))
+        return bid
+    avail = ctx.funds["available"] if ctx.funds else None
+    cash = _cash_for(bid, avail)
+    b = batch(bid)
+    b["info"]["cash"] = cash
+    _set_batch(bid, info=b["info"])
+    store.event("daily", "%s close: %d orders proposed for %s" % (as_of, len(plan["orders"]), plan["session"]))
+    if send:
+        lines = ["%s: %d order%s for %s, from the %s close." % (s["label"], len(plan["orders"]),
+                                                              "s" if len(plan["orders"]) > 1 else "", plan["session"], as_of)]
+        lines += [_order_line(o) for o in b["orders"]]
+        lines.append("Sizes are on your notional account of %s." % rs(plan["notional"]))
+        lines += _cash_lines(cash, ctx.err)
+        lines.append("Approve before 8:55 AM so the orders go in for the open.")
+        notify.send("daily:%d" % bid, "Kagger: %d order%s for %s - approve" % (
+            len(plan["orders"]), "s" if len(plan["orders"]) > 1 else "", plan["session"]), lines)
+    return bid
+
+
+def _cash_lines(cash, err=None):
+    if cash is None:
+        return ["Could not read your Dhan cash (%s). Connect Dhan in the admin page to check it." % (err or "not connected")]
+    if not cash["buys"]:
+        return []
+    if cash["all_fit"]:
+        return ["Cash: Dhan shows %s available; the buys need about %s. Enough." % (rs(cash["available"]), rs(cash["need"]))]
+    out = ["Cash: Dhan shows %s available; the buys need about %s." % (rs(cash["available"]), rs(cash["need"])),
+           "Add %s to Dhan to place every buy for the open." % rs(cash["add_now"])]
+    if cash["sells_free"] > 0:
+        out.append("The sells free about %s once they fill at the open; with %s added the rest can go in after "
+                   "the sells fill (around 9:20 AM)." % (rs(cash["sells_free"]), rs(cash["add_if_wait"])))
+    return out
+
+
+def build_realign():
+    """Start-up / realign: a batch that lines your holdings up with the strategy's open lots."""
+    st = store.get_settings()
+    if st["mode"] == "off":
+        raise NotConnected("turn trading on first (Simulated or Dhan)")
+    s = load_report(st["strategy"])
+    if not s:
+        raise ValueError("no live report for %s yet: run 'Update to latest close' on the live tab" % st["strategy"])
+    ctx = Ctx(st, st["strategy"], need_broker=True)
+    for o in store.q("SELECT o.id FROM orders o JOIN batches b ON b.id = o.batch_id WHERE b.strategy = ? AND "
+                     "b.kind = 'realign' AND o.status = 'proposed'", (st["strategy"],)):
+        _set_order(o["id"], status="expired", error="replaced by a newer realign plan")
+    store.run("UPDATE batches SET status = 'closed' WHERE strategy = ? AND kind = 'realign' AND status = 'proposed'",
+              (st["strategy"],))
+    declined = {r["model_key"] for r in store.q("SELECT model_key FROM declined WHERE strategy = ?", (st["strategy"],))}
+    busy = [o for o in active_orders(st["strategy"]) if o["side"] == "BUY"]
+    pending = {}
+    for o in busy:
+        pending[o["idx"]] = pending.get(o["idx"], 0.0) + o["qty"] * (o["limit_price"] or 0)
+    plan = planner.realign_plan(s, st, ctx.lots, declined, ctx.holdings, ctx.pick, ctx.price, etfs.index_of, etfs.kind_of,
+                                ctx.notional(), {a.get("key") for o in busy for a in o["allocs"]}, pending)
+    bid = _insert_batch(st["strategy"], "realign", plan, {"notional": plan["notional"], "lines": plan["lines"],
+                                                          "adopt": plan["adopt"], "targets": plan["targets"],
+                                                          "label": s["label"]})
+    b = batch(bid)
+    b["info"]["cash"] = _cash_for(bid, ctx.funds["available"])
+    _set_batch(bid, info=b["info"])
+    store.event("realign", "plan %d: %d orders, %d holdings to adopt" % (bid, len(plan["orders"]), len(plan["adopt"])))
+    return bid
+
+
+# ---------------------------------------------------------------------------
+# approval and placement
+# ---------------------------------------------------------------------------
+
+def approve(bid, selected_ids, decline_unselected=False):
+    b = batch(bid)
+    if not b or b["status"] != "proposed":
+        raise ValueError("this batch is not waiting for approval")
+    st = store.get_settings()
+    selected_ids = {int(x) for x in selected_ids}
+    for o in b["orders"]:
+        if o["status"] != "proposed":
+            continue
+        if o["id"] in selected_ids:
+            _set_order(o["id"], selected=1, status="approved")
+        else:
+            _set_order(o["id"], selected=0, status="skipped")
+            if decline_unselected and o["side"] == "BUY":
+                for a in o["allocs"]:
+                    store.run("INSERT OR IGNORE INTO declined (strategy, model_key, at) VALUES (?, ?, ?)",
+                              (b["strategy"], a["key"], time.time()))
+    if b["kind"] == "realign":
+        _adopt(b, selected_ids)
+    _set_batch(bid, status="approved")
+    store.event("approve", "batch %d: %d of %d orders approved" % (bid, len(selected_ids), len(b["orders"])))
+    return place(bid, st=st)
+
+
+def _adopt(b, selected_ids):
+    """Holdings on the strategy's indices that aren't in your ledger become strategy lots, split over the paper
+    lots of that index in proportion to their weight (after any approved sell of the same ETF)."""
+    selling = {}
+    for o in b["orders"]:
+        if o["side"] == "SELL" and o["id"] in selected_ids:
+            selling[o["etf"].upper()] = selling.get(o["etf"].upper(), 0) + o["qty"]
+    today = ist().date().isoformat()
+    for a in b["info"].get("adopt") or []:
+        qty = a["qty"] - selling.get(a["symbol"].upper(), 0)
+        if qty <= 0 or not a["lots"]:
+            continue
+        tot = sum(x["weight"] for x in a["lots"]) or 1
+        shares = [int(qty * x["weight"] / tot) for x in a["lots"]]
+        shares[max(range(len(shares)), key=lambda i: a["lots"][i]["weight"])] += qty - sum(shares)
+        for x, n in zip(a["lots"], shares):
+            if n > 0:
+                _add_lot(b["strategy"], x, a["idx"], a["symbol"], a.get("security_id"), a.get("isin"), n,
+                         a["avg_price"], today, "adopted")
+        store.event("adopt", "%d %s adopted into %d strategy lots" % (qty, a["symbol"], len(a["lots"])))
+
+
+def _add_lot(strategy, alloc, idx, etf, security_id, isin, qty, price, day, source):
+    have = store.q("SELECT * FROM lots WHERE strategy = ? AND model_key = ? AND etf = ? AND status = 'open'",
+                   (strategy, alloc["key"], etf), one=True)
+    rule = json.dumps({k: alloc.get(k) for k in ("kind", "exit_day", "stop_level", "rules")})
+    if have:
+        n = have["qty"] + qty
+        avg = (have["qty"] * have["avg_price"] + qty * price) / n
+        store.run("UPDATE lots SET qty = ?, avg_price = ?, updated_at = ? WHERE id = ?", (n, avg, time.time(), have["id"]))
+    else:
+        store.run("INSERT INTO lots (strategy, model_key, part, idx, etf, security_id, isin, qty, avg_price, opened_on, "
+                  "source, exit_rule, status, realized, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 0, ?)",
+                  (strategy, alloc["key"], alloc.get("part"), idx, etf, security_id, isin, int(qty), float(price), day,
+                   source, rule, time.time()))
+
+
+def _security(b, symbol, holdings):
+    for h in holdings:
+        if h["symbol"].upper() == symbol.upper():
+            return h.get("security_id"), h.get("isin")
+    if b.name == "sim":
+        return "SIM-" + symbol.upper(), ""
+    ins = instrument(symbol, log=store.log)
+    if not ins:
+        raise DhanError("symbol", "%s is not in Dhan's scrip master" % symbol)
+    return ins["security_id"], ins.get("isin")
+
+
+def _place_one(b, o, holdings, now=None, fill_now=False):
+    now = now or ist()
+    sec, isin = _security(b, o["etf"], holdings)
+    corr = "kg-%d-%d" % (o["batch_id"], o["id"])
+    price = o["limit_price"]
+    amo = not market_open(now)
+    if not amo and o["side"] == "SELL" and o["timing"] == "close":
+        ltp = next((h["ltp"] for h in holdings if h["symbol"].upper() == o["etf"].upper() and h.get("ltp")), None)
+        if ltp:
+            price = planner.round_tick(ltp * (1 - store.get_settings()["close_sell_band"]), up=False)
+    _set_order(o["id"], status="placing", security_id=sec, isin=isin, correlation_id=corr, limit_price=price)
+    try:
+        kw = {"ref": o["ref_price"], "symbol": o["etf"], "fill_now": fill_now} if b.name == "sim" else {}
+        r = b.place(o["side"], sec, o["qty"], price, amo=amo, amo_time="OPEN", correlation_id=corr, **kw)
+        _set_order(o["id"], status="placed", broker_order_id=r["order_id"], placed_at=time.time(), error=None)
+        store.event("order", "placed %s %d %s at %.2f%s (order %s)" % (o["side"], o["qty"], o["etf"], price,
+                                                                     " as an after-market order" if amo else "", r["order_id"]))
+        return True
+    except DhanError as e:
+        if e.auth:
+            _set_order(o["id"], status="approved", error="Dhan login needed: %s" % e.message)
+            notify.send("auth:%s" % now.date(), "Kagger: reconnect Dhan to place orders",
+                        ["Dhan refused the login token (%s). Reconnect Dhan in the admin page, then press "
+                         "'Place ready orders'." % e.message])
+            raise NotConnected(e.message)
+        _set_order(o["id"], status="rejected", error=str(e))
+        store.event("order", "%s %d %s rejected: %s" % (o["side"], o["qty"], o["etf"], e))
+        return False
+
+
+def place(bid=None, st=None, fill_now=False, now=None, buys=True):
+    """Send approved orders that can go now: sells at the open now; sells at a close wait for 15:15 that day; buys
+    while the cash lasts (the rest wait for funds and you are told how much to add). buys=False (the watcher's 15:15
+    run) sends only sells: a buy waiting for cash goes in only on your approval or your 'Place ready orders'."""
+    st = st or store.get_settings()
+    now = now or ist()
+    b = broker(st)
+    holdings = b.holdings()
+    batches = [bid] if bid else [r["id"] for r in store.q("SELECT id FROM batches WHERE strategy = ? AND status = 'approved'",
+                                                            (st["strategy"],))]
+    placed = 0
+    for x in batches:
+        bt = batch(x)
+        for o in bt["orders"]:
+            if o["side"] != "SELL" or o["status"] not in ("approved", "scheduled"):
+                continue
+            close_day = bt["session"] if o["timing"] == "close" else None
+            if close_day and (now.date().isoformat() < close_day or
+                              (now.date().isoformat() == close_day and (now.hour, now.minute) < (15, 15))):
+                if o["status"] != "scheduled":
+                    _set_order(o["id"], status="scheduled")
+                continue
+            placed += _place_one(b, o, holdings, now, fill_now)
+    if not buys:
+        return {"placed": placed}
+    avail = b.funds()["available"]
+    for x in batches:
+        bt = batch(x)
+        buys = sorted([o for o in bt["orders"] if o["side"] == "BUY" and o["status"] in ("approved", "awaiting_funds")],
+                      key=lambda o: o["priority"])
+        for o in buys:
+            cost = o["qty"] * o["limit_price"] * (1 + planner.BUY_COST)
+            if cost <= avail:
+                if _place_one(b, o, holdings, now, fill_now):
+                    avail -= cost
+                    placed += 1
+            elif o["status"] != "awaiting_funds":
+                _set_order(o["id"], status="awaiting_funds")
+    summary = cash_summary(st)
+    if summary["waiting"]:
+        c = summary["cash"]
+        notify.send("short:%s:%d" % (",".join(map(str, summary["waiting_ids"])), int(c["add_now"])),
+                    "Kagger: add %s to Dhan for %d waiting buy%s" % (rs(c["add_now"]), summary["waiting"],
+                                                                     "s" if summary["waiting"] > 1 else ""),
+                    ["%d approved buy%s can't be placed yet." % (summary["waiting"], "s" if summary["waiting"] > 1 else "")]
+                    + _cash_lines(c) + ["Kagger checks your Dhan cash every 5 minutes and tells you when it's enough; "
+                                        "then press 'Place ready orders'."])
+    return {"placed": placed, **summary}
+
+
+def cash_summary(st=None):
+    st = st or store.get_settings()
+    orders = active_orders(st["strategy"])
+    waiting = [o for o in orders if o["status"] == "awaiting_funds"]
+    try:
+        avail = broker(st).funds()["available"]
+    except Exception:
+        avail = None
+    cash = planner.cash_check([dict(o, status="awaiting_funds") if o["status"] == "awaiting_funds" else o for o in orders],
+                              avail) if avail is not None else None
+    return {"waiting": len(waiting), "waiting_ids": sorted(o["id"] for o in waiting), "cash": cash}
+
+
+def place_ready(st=None):
+    st = st or store.get_settings()
+    return place(None, st)
+
+
+def cancel_order(oid):
+    o = store.q("SELECT * FROM orders WHERE id = ?", (oid,), one=True)
+    if not o:
+        raise ValueError("no such order")
+    if o["status"] == "placed" and o["broker_order_id"]:
+        broker().cancel(o["broker_order_id"])
+        sync()
+        o = store.q("SELECT * FROM orders WHERE id = ?", (oid,), one=True)
+        if o["status"] == "placed":
+            _set_order(oid, status="cancelled", error="cancel sent to the broker")
+    elif o["status"] in ("proposed", "approved", "scheduled", "awaiting_funds"):
+        _set_order(oid, status="cancelled")
+    store.event("order", "order %d cancelled" % oid)
+
+
+def mark_manual(oid, qty, price):
+    """You placed it yourself in Dhan: record the fill so the ledger follows."""
+    o = _order_row(store.q("SELECT * FROM orders WHERE id = ?", (oid,), one=True))
+    qty, price = int(qty), float(price)
+    _set_order(oid, status="manual", filled_qty=qty, avg_price=price)
+    o.update(filled_qty=qty, avg_price=price)
+    _apply_fill(o, qty, price)
+    store.event("order", "order %d marked as done in Dhan: %d at %.2f" % (oid, qty, price))
+
+
+# ---------------------------------------------------------------------------
+# fills -> ledger
+# ---------------------------------------------------------------------------
+
+def _apply_fill(o, filled, avg):
+    delta = int(filled) - int(o.get("applied_qty") or 0)
+    if delta <= 0:
+        return
+    bt = store.q("SELECT strategy, kind, session FROM batches WHERE id = ?", (o["batch_id"],), one=True)
+    day = ist().date().isoformat()
+    if o["side"] == "BUY":
+        allocs = o["allocs"] or []
+        if allocs:
+            shares = [int(delta * a["frac"]) for a in allocs]
+            shares[max(range(len(allocs)), key=lambda i: allocs[i]["frac"])] += delta - sum(shares)
+            src = "realign" if bt["kind"] == "realign" else ("signal" if (o.get("priority") or 0) < 50 else "catch-up")
+            for a, n in zip(allocs, shares):
+                if n > 0:
+                    _add_lot(bt["strategy"], a, o["idx"] or a.get("idx"), o["etf"], o.get("security_id"), o.get("isin"),
+                             n, avg, day, src)
+    else:
+        left = delta
+        for a in o["allocs"] or []:
+            if left <= 0:
+                break
+            l = store.q("SELECT * FROM lots WHERE id = ?", (a["lot_id"],), one=True)
+            if not l or l["status"] != "open":
+                continue
+            n = min(left, l["qty"])
+            realized = (l["realized"] or 0) + n * (avg * (1 - planner.SELL_COST) - l["avg_price"])
+            q = l["qty"] - n
+            store.run("UPDATE lots SET qty = ?, realized = ?, status = ?, closed_on = ?, exit_price = ?, updated_at = ? "
+                      "WHERE id = ?", (q, realized, "open" if q > 0 else "closed", None if q > 0 else day, avg,
+                                       time.time(), l["id"]))
+            left -= n
+    _set_order(o["id"], applied_qty=int(filled))
+
+
+STATUS = {"TRADED": "traded", "REJECTED": "rejected", "CANCELLED": "cancelled", "EXPIRED": "expired", "CLOSED": "traded"}
+
+
+def sync(st=None):
+    """Read the status of placed orders and book fills into the ledger."""
+    st = st or store.get_settings()
+    placed = [_order_row(o) for o in store.q("SELECT * FROM orders WHERE status = 'placed'")]
+    if not placed:
+        return 0
+    b = broker(st)
+    changed = 0
+    for o in placed:
+        try:
+            r = b.order(o["broker_order_id"])
+        except DhanError as e:
+            store.log("order %s status failed: %s" % (o["broker_order_id"], e))
+            if e.auth:
+                break
+            continue
+        filled, avg = r["filled_qty"], r["avg_price"] or o.get("avg_price")
+        if filled and filled != o["filled_qty"]:
+            _set_order(o["id"], filled_qty=filled, avg_price=avg)
+            _apply_fill(o, filled, avg)
+            o["applied_qty"] = filled
+            changed += 1
+        if r["status"] in FINAL:
+            new = STATUS.get(r["status"], r["status"].lower())
+            if new != "traded" and filled:
+                new = "part_filled"
+            _set_order(o["id"], status=new, error=r.get("error"))
+            store.event("order", "%s %d %s: %s%s" % (o["side"], o["qty"], o["etf"], new,
+                                                     " (%d filled at %.2f)" % (filled, avg) if filled else ""))
+            changed += 1
+    if changed:
+        _batch_done_notes()
+    return changed
+
+
+def _batch_done_notes():
+    for bt in store.q("SELECT id, session FROM batches WHERE status = 'approved'"):
+        b = batch(bt["id"])
+        live = [o for o in b["orders"] if o["status"] in ACTIVE]
+        if live:
+            continue
+        done = [o for o in b["orders"] if o["status"] in ("traded", "part_filled", "manual")]
+        bad = [o for o in b["orders"] if o["status"] in ("rejected", "expired", "cancelled")]
+        lines = ["%s %s %s at %.2f%s" % (o["side"], f"{o['filled_qty']:,}", o["etf"], o["avg_price"] or 0,
+                                         "" if o["status"] != "part_filled" else " (part of %s)" % f"{o['qty']:,}") for o in done]
+        lines += ["%s %s %s: %s %s" % (o["side"], f"{o['qty']:,}", o["etf"], o["status"], o.get("error") or "") for o in bad]
+        if bad:
+            lines.append("Buys that didn't fill come back in tomorrow's proposal while the lot is still worth entering.")
+        _set_batch(bt["id"], status="done")
+        notify.send("done:%d" % bt["id"], "Kagger: orders for %s done (%d filled, %d not)" % (bt["session"], len(done), len(bad)), lines)
+
+
+# ---------------------------------------------------------------------------
+# the watcher: token renewal, fills, cash nudges, scheduled sells, expiry
+# ---------------------------------------------------------------------------
+
+def _every(name, seconds):
+    now = time.time()
+    if now - _WATCH["last"].get(name, 0) >= seconds:
+        _WATCH["last"][name] = now
+        return True
+    return False
+
+
+def watcher_tick(now=None):
+    st = store.get_settings()
+    if st["mode"] == "off":
+        return
+    now = now or ist()
+    today = now.date().isoformat()
+    hm = (now.hour, now.minute)
+
+    if st["mode"] == "dhan" and _every("token", 600):
+        t = token_info()
+        if t.get("token") and t.get("expiry"):
+            left = t["expiry"] - time.time()
+            if 0 < left < 3 * 3600 and st.get("auto_renew"):
+                try:
+                    renew_token()
+                except Exception as e:
+                    store.event("token", "renew failed: %s" % e)
+            elif left <= 0:
+                notify.send("expired:%s" % today, "Kagger: Dhan token expired",
+                            ["Your Dhan login token expired at %s. Reconnect Dhan in the admin page so Kagger can "
+                             "check cash and place approved orders." % _fmt_ts(t["expiry"])])
+
+    if _every("sync", 300):
+        try:
+            sync(st)
+        except Exception as e:
+            store.log("sync: %s" % e)
+
+    weekday = now.weekday() < 5
+    orders = active_orders(st["strategy"])
+    # sells due at a close: placed at 15:15 on their day
+    if weekday and (15, 15) <= hm < (15, 29) and any(o["status"] == "scheduled" for o in orders):
+        try:
+            place(None, st, now=now, buys=False)
+        except Exception as e:
+            store.event("order", "scheduled sells failed: %s" % e)
+
+    # cash nudges for buys waiting on funds
+    waiting = [o for o in orders if o["status"] == "awaiting_funds"]
+    if waiting and _every("funds", 300):
+        try:
+            avail = broker(st).funds()["available"]
+            need = sum(o["qty"] * o["limit_price"] * (1 + planner.BUY_COST) for o in waiting)
+            fit = planner.cash_check(waiting, avail)["fits_now"]
+            if avail >= need:
+                notify.send("ready:%s" % ",".join(str(o["id"]) for o in waiting),
+                            "Kagger: cash is in - %d buy%s ready to place" % (len(waiting), "s" if len(waiting) > 1 else ""),
+                            ["Dhan now shows %s available, enough for the %d waiting buy%s (about %s)." % (
+                                rs(avail), len(waiting), "s" if len(waiting) > 1 else "", rs(need)),
+                             "Press 'Place ready orders' in the admin page to send them."])
+            elif fit:
+                notify.send("partial:%s" % ",".join(str(x) for x in fit),
+                            "Kagger: %d of %d waiting buys can go in now" % (len(fit), len(waiting)),
+                            ["Dhan shows %s available: enough for %d of the %d waiting buys. Add %s for the rest, or "
+                             "press 'Place ready orders' to send the ones that fit." % (
+                                 rs(avail), len(fit), len(waiting), rs(max(0, need - avail)))])
+        except Exception as e:
+            store.log("funds check: %s" % e)
+
+    # morning reminder for anything still waiting on you
+    if weekday and (8, 30) <= hm < (8, 40):
+        pend = store.q("SELECT b.id, b.session, COUNT(*) n FROM orders o JOIN batches b ON b.id = o.batch_id "
+                       "WHERE b.strategy = ? AND b.kind = 'daily' AND o.status = 'proposed' AND b.session <= ? GROUP BY b.id",
+                       (st["strategy"], today))
+        for p in pend:
+            notify.send("remind:%d" % p["id"], "Kagger: %d orders for today still need approval" % p["n"],
+                        ["Approve before 8:55 AM to catch the open; after that they go in as day orders at the "
+                         "price then (the limit still caps it)."])
+        if waiting:
+            c = planner.cash_check(waiting, (broker(st).funds() or {}).get("available", 0))
+            notify.send("remind-cash:%s" % today, "Kagger: %d buys still waiting for cash" % len(waiting),
+                        ["Add %s to Dhan before the open to place them, then press 'Place ready orders'." % rs(c["add_now"])])
+
+    # buys meant for an open that never got the cash are dropped at 15:20 (catch-up proposes them again if still worth it)
+    if weekday and hm >= (15, 20):
+        for o in waiting:
+            bt = store.q("SELECT session FROM batches WHERE id = ?", (o["batch_id"],), one=True)
+            if bt and bt["session"] <= today:
+                _set_order(o["id"], status="expired", error="no cash by the end of the session")
+                store.event("order", "BUY %d %s expired waiting for cash" % (o["qty"], o["etf"]))
+
+
+def _watch_loop():
+    store.log("watcher online (every 60 s)")
+    while True:
+        try:
+            watcher_tick()
+        except Exception as e:
+            store.log("watcher: %s: %s" % (type(e).__name__, e))
+        time.sleep(60)
+
+
+def start_watcher():
+    if _WATCH["started"] or os.getenv("TRADING_WATCHER", "1") == "0":
+        return
+    _WATCH["started"] = True
+    threading.Thread(target=_watch_loop, daemon=True, name="trading-watcher").start()
+
+
+def on_refresh(log=store.log):
+    """Called by dip_live after each refresh: build the next session's batch (once per close)."""
+    try:
+        bid = build_daily()
+        if bid:
+            log("trading batch %s" % bid)
+    except Exception as e:
+        log("trading batch failed: %s: %s" % (type(e).__name__, e))
+
+
+# ---------------------------------------------------------------------------
+# state for the admin page
+# ---------------------------------------------------------------------------
+
+def server_ip():
+    import requests
+    try:
+        return requests.get("https://api.ipify.org?format=json", timeout=8).json().get("ip")
+    except Exception:
+        return None
+
+
+def state():
+    st = store.get_settings()
+    t = token_info()
+    out = {"settings": st, "strategies": account_strategies(),
+           "token": {"connected": bool(t.get("token")), "expiry": t.get("expiry"), "client_id": t.get("client_id"),
+                     "poa": t.get("poa"), "how": t.get("how"), "expired": bool(t.get("expiry") and t["expiry"] < time.time())},
+           "has_app_secret": bool(store.get_secret("dhan_app_secret")), "now_ist": ist().isoformat()}
+    s = load_report(st["strategy"])
+    out["report"] = None if not s else {"as_of": s["signal"]["as_of"], "next_session": s["signal"]["next_session"],
+                                        "label": s["label"], "open_lots": len(s.get("open_positions") or [])}
+    ctx = Ctx(st, st["strategy"]) if st["mode"] != "off" else None
+    out["broker_error"] = ctx.err if ctx else None
+    out["funds"] = ctx.funds if ctx else None
+    out["holdings"] = ctx.holdings if ctx else []
+    for h in out["holdings"]:
+        h["index"] = etfs.index_of(h["symbol"])
+        h["etf_kind"] = etfs.kind_of(h["symbol"]) if str(h.get("isin", "")).startswith("INF") or h["index"] else None
+    lots = all_lots(st["strategy"])
+    price = (lambda sym: ctx.ltp.get(sym.upper())) if ctx else (lambda sym: None)
+    for l in lots:
+        l["exit_rule"] = json.loads(l["exit_rule"]) if l.get("exit_rule") else {}
+        l["price"] = price(l["etf"]) if l["status"] == "open" else None
+    out["lots"] = lots
+    out["notional"] = planner.notional(st, lots, lambda sym: price(sym)) if lots else float(st["capital"])
+    bs = store.q("SELECT id FROM batches WHERE strategy = ? AND (status IN ('proposed', 'approved') OR created_at > ?) "
+                 "ORDER BY id DESC LIMIT 8", (st["strategy"], time.time() - 5 * 86400))
+    out["batches"] = [batch(x["id"]) for x in bs]
+    out["cash"] = cash_summary(st) if st["mode"] != "off" else None
+    out["events"] = store.recent_events()
+    m = etfs.metrics()
+    out["etf_metrics_at"] = m.get("at")
+    return out

@@ -65,6 +65,7 @@ parallel-web
 
 # --- Authentication ---
 resend
+cryptography>=42   # agents/trading: encrypts the Dhan token at rest
 bcrypt
 python-dotenv
 

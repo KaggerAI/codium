@@ -1,40 +1,14 @@
 {
   "success": true,
-  "ran_at": "2026-12-18 20:00:20 IST",
+  "ran_at": "2026-12-19 23:53:57 IST",
   "dry_run": false,
-  "sitemap_entries": 6001,
-  "rows_before": 6202,
+  "sitemap_entries": 6002,
+  "rows_before": 6210,
   "rows_after": 6210,
-  "added": 8,
-  "added_tickers": [
-    "ARCOTECH",
-    "SUPREET",
-    "16620853",
-    "17210264",
-    "ECOFUEL",
-    "14620291",
-    "17240026",
-    "13193302"
-  ],
-  "updated": 4,
-  "updates": [
-    {
-      "trendlyne_id": "1345",
-      "Ticker": "TAJGVK -> KRISHNAGVK"
-    },
-    {
-      "trendlyne_id": "3748559",
-      "Ticker": "14620273 -> APPLCONTNR"
-    },
-    {
-      "trendlyne_id": "3748925",
-      "Ticker": "13110382 -> ANJALILAB"
-    },
-    {
-      "trendlyne_id": "3750822",
-      "Ticker": "16130035 -> HARITIND"
-    }
-  ],
+  "added": 0,
+  "added_tickers": [],
+  "updated": 0,
+  "updates": [],
   "ambiguous": [
     {
       "trendlyne_id": "4596",
@@ -214,5 +188,5 @@
   ],
   "conflicts": [],
   "error": null,
-  "duration_seconds": 1.7
+  "duration_seconds": 0.4
 }

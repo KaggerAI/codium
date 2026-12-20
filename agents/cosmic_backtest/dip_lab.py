@@ -109,14 +109,12 @@ CALLSTART_STRATEGY = {"entry": "call_start", "hold": 182, "conf": "all", "min_wl
                       "prop": 0, "sec_cap": 0.25, "gross_cap": 1.0, "voltarget": True, "amp": "none",
                       "universe": OTHER6}
 
-# "Scaled + 6-month calls and Other sectors, one account" (2026-12-18, at the user's request): WIDE and CALLSTART, both
-# unchanged, run on the same Rs 1 crore account (see simulate: shared cash, per-index caps on combined holdings, Hybrid
-# on WIDE's own holdings, WIDE buys first on the same open). CALLSTART is ~80% in cash, so on the same money it works
-# the idle cash instead of diluting WIDE. Full period: CAGR 20.4%, Sharpe 0.97, vol 13.6%, max DD -29.2% (Mar 2009),
-# 52% invested (97%+ on about a tenth of days, when cash runs short), halves 0.88 / 1.08. Splitting the money between two accounts instead
-# gives less CAGR (70/30: 16.0%, 0.98, -19.2%); Hybrid on the whole account's invested share is worse (19.8%, 0.88, -31%).
-# Balanced + Other sectors the same way: 17.7%, 0.90, -20.3%.
-COMBO_WIDE_OTHER = {"parts": [WIDE_STRATEGY, CALLSTART_STRATEGY]}
+# The merged account shares cash and index caps. Scaled buys first and uses only its own exposure for Hybrid.
+# These overrides apply only to the merged account. The standalone strategies keep their original rules.
+COMBO_WIDE_OTHER = {"parts": [
+    dict(WIDE_STRATEGY, short_exclude=OTHER6, tier_above200=True),
+    dict(CALLSTART_STRATEGY, hold=155, market_vol_target=0.20, market_mult_cap=1.5, ticket_cap=0.20),
+]}
 
 
 def lab_dir():
@@ -273,6 +271,25 @@ def _add_event_features(E, data):
 # Account simulation
 # ---------------------------------------------------------------------------
 
+def market_multiplier(cfg, nifty_vol):
+    """Nifty's annualised volatility at the signal close. Missing history gives a neutral multiplier."""
+    target = cfg["market_vol_target"]
+    vol = np.where(np.isfinite(nifty_vol), nifty_vol, target)
+    return np.minimum(cfg["market_mult_cap"], target / np.maximum(vol, 0.05))
+
+
+def volatility_multiplier(cfg, sector_vol, nifty_vol=None):
+    """Shared replay and next-open sizing for a scalar or a batch of signals."""
+    vol = np.where(np.isfinite(sector_vol), sector_vol, 0.20)
+    mult = np.clip(0.20 / np.maximum(vol, 0.05), 0.5, 2.0)
+    if cfg.get("market_vol_target"):
+        mult *= market_multiplier(cfg, nifty_vol)
+    if "ticket_cap" in cfg:
+        # The call-start ticket has a fixed base. Its minimum stays at 20% of that base.
+        mult = np.minimum(mult, cfg["ticket_cap"] / cfg["frac"])
+    return mult
+
+
 def select(E, cfg):
     """Apply the call/entry/regime/momentum filters; return the events that buy, with a size multiplier."""
     m = np.ones(len(E), dtype=bool)
@@ -281,7 +298,10 @@ def select(E, cfg):
     is_long = E["wlen"].values >= cfg.get("min_wlen", 0)
     short_w = cfg.get("short_w", 0.0)
     if short_w:  # shorter calls count too, from short_min days, at short_w of the size
-        m &= is_long | (E["wlen"].values >= cfg.get("short_min", 0))
+        short = E["wlen"].values >= cfg.get("short_min", 0)
+        if cfg.get("short_exclude"):
+            short &= ~np.isin(E["col"].values, cfg["short_exclude"])
+        m &= is_long | short
     else:
         m &= is_long
     m &= E["dip"].values <= cfg.get("dip", -0.01)
@@ -308,6 +328,9 @@ def select(E, cfg):
     tier_w = cfg.get("tier_w", 0.0)
     if not tier_w:
         m &= core
+    elif cfg.get("tier_above200"):
+        # Discard this dip. A subsequent recovery alone cannot trigger a purchase.
+        m &= core | ~E["sec_has200"].values | E["sec_above200"].values
     E = E.assign(_core=core, _long=is_long)
     S = E[m]
     if cfg.get("one_per_day", True):
@@ -333,8 +356,8 @@ def select(E, cfg):
     elif amp == "deepdip":
         mult *= np.where(S["dip"].values <= -0.03, 2.0, 1.0)
     if cfg.get("voltarget"):
-        v = np.nan_to_num(S["vol60"].values, nan=0.2)
-        mult *= np.clip(0.20 / np.maximum(v, 0.05), 0.5, 2.0)
+        nifty_vol = S["nifty_vol60"].values if cfg.get("market_vol_target") else None
+        mult *= volatility_multiplier(cfg, S["vol60"].values, nifty_vol)
     return S, mult
 
 
@@ -353,6 +376,11 @@ def _plan(data, cfg, events=None):
     uni = ETF17 if cfg.get("universe") == "etf17" else cfg.get("universe")
     if uni is not None and len(uni) and isinstance(uni[0], str):   # index names -> columns
         cfg = dict(cfg, universe=[data["names"].index(x) for x in uni])
+    if cfg.get("short_exclude"):
+        cfg = dict(cfg, short_exclude=[i for i, name in enumerate(data["names"]) if name in cfg["short_exclude"]])
+    if cfg.get("market_vol_target"):
+        nifty = data["names"].index("NIFTY")
+        E = E.assign(nifty_vol60=data["feats"]["vol60"][E["t"].values, nifty])
     S, mult = select(E, cfg)
     stop = cfg.get("stop")
     if stop is None:
@@ -455,7 +483,8 @@ def simulate(data, cfg, end_t=None, events=None, record=False):
                 else:
                     sells_close.setdefault(et, []).append(n)
                 if record:
-                    trades[n] = {"n": n, "col": c, "fill_t": t, "amt": amt, "px": px, "exit_t": None, "proceeds": None,
+                    trades[n] = {"n": n, "col": c, "fill_t": t, "amt": amt, "size_pct": amt / equity,
+                                 "px": px, "exit_t": None, "proceeds": None,
                                  "wlen": int(S["wlen"].values[n]), "mult": float(mult[n]), "part": int(k)}
         # window-end exits at the close
         for n in sells_close.pop(t, ()):

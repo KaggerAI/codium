@@ -283,6 +283,10 @@
                         class="px-4 py-1.5 rounded-md text-sm font-medium transition-all text-slate-400 hover:text-white">
                         🎯 Dip strategy · live
                     </button>
+                    <button onclick="switchTab('trading')" id="btn-tab-trading"
+                        class="px-4 py-1.5 rounded-md text-sm font-medium transition-all text-slate-400 hover:text-white">
+                        💼 My trading
+                    </button>
                 </div>
                 <div class="adm-right relative flex items-center space-x-4">
                     <button class="kg-theme-toggle text-slate-300" data-kg-theme-toggle></button>
@@ -322,6 +326,10 @@
         <button onclick="switchTab('diplive')" id="mobile-btn-tab-diplive"
             class="flex-1 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400">
             Dip live
+        </button>
+        <button onclick="switchTab('trading')" id="mobile-btn-tab-trading"
+            class="flex-1 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400">
+            Trading
         </button>
     </div>
 
@@ -1100,8 +1108,8 @@
                         </div>
                     </div>
                     <p class="text-xs text-slate-500 mb-4">A fixed ₹1 crore account: idle cash earns 6.5% in a liquid fund, buys fill at the next open. Selective and both Scaled strategies trade only the 17 indices picked on 5 Dec as having a liquid ETF
-                        (a 13 Dec recheck found 6 more, left out to keep the rules frozen); Balanced may trade any of the 37, and in practice trades 7, all with a liquid ETF. Other sectors trades Auto, FMCG, Realty, Energy, Oil &amp; Gas and Defence, which none of the others trade. Scaled + 6-month and Other sectors runs both of those rule sets on one account.
-                        Selective was frozen on 5 Dec 2026. Both Scaled strategies switched to Hybrid sizing on 14 Dec, when Balanced moved to 365 days and Other sectors was added; the one-account pair was added on 18 Dec. Updates every weekday together with the live tab, as soon as TradingView has NSE’s official close (checked every 5 minutes from 4:05 PM IST).</p>
+                        (a 13 Dec recheck found 6 more, left out to keep the rules frozen). Balanced may trade any of the 37, and in practice trades 7, all with a liquid ETF. Other sectors trades Auto, FMCG, Realty, Energy, Oil &amp; Gas and Defence. The merged account reserves shorter calls on these six indices for Other sectors.
+                        Selective was frozen on 5 Dec 2026. Both Scaled strategies switched to Hybrid sizing on 14 Dec, when Balanced moved to 365 days and Other sectors was added. The merged account was added on 18 Dec and revised on 20 Dec. Updates every weekday together with the live tab, as soon as TradingView has NSE’s official close (checked every 5 minutes from 4:05 PM IST).</p>
                     <div id="st-prices" class="hidden text-sm mb-3 px-3 py-2 rounded-lg border"></div>
                     <div id="st-msg" class="text-sm mb-3"></div>
                     <div id="st-active" class="hidden mb-5 p-4 rounded-lg border border-blue-500/40 bg-blue-500/10">
@@ -1316,12 +1324,31 @@
                 </div>
             </div>
         </div>
+        <!-- My trading: your Dhan account following one live dip strategy (agents/trading/) -->
+        <div id="tab-content-trading" class="hidden">
+            <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700 mb-8">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-2">
+                    <h2 class="text-xl font-bold">💼 My trading (Dhan)</h2>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span id="tr-asof" class="text-xs text-slate-400"></span>
+                        <button onclick="trAct('sync')" class="px-3 py-1.5 rounded-lg text-sm bg-slate-700 hover:bg-slate-600">Check order status</button>
+                        <button onclick="trLoad()" class="px-3 py-1.5 rounded-lg text-sm bg-slate-700 hover:bg-slate-600">Refresh</button>
+                    </div>
+                </div>
+                <p class="text-slate-400 text-sm mb-4">
+                    Your Dhan account follows one live strategy. After each close Kagger proposes the next session&rsquo;s orders, sized on your notional account (₹1 crore by default, plus your strategy P&amp;L), and emails you.
+                    Nothing goes to Dhan until you approve. Buys the cash in Dhan can&rsquo;t cover wait; Kagger tells you how much to add, checks every 5 minutes and tells you when you can place them.
+                </p>
+                <div id="tr-msg" class="text-sm mb-3"></div>
+                <div id="tr-body" class="text-sm text-slate-500">Loading…</div>
+            </div>
+        </div>
     </main>
 
     <script>
         // Tab Management
         function switchTab(tab) {
-            const tabs = ['users', 'cache', 'insights', 'blog', 'backtest', 'dip', 'diplive'];
+            const tabs = ['users', 'cache', 'insights', 'blog', 'backtest', 'dip', 'diplive', 'trading'];
             tabs.forEach(t => {
                 const content = document.getElementById(`tab-content-${t}`);
                 const btn = document.getElementById(`btn-tab-${t}`);
@@ -1356,6 +1383,8 @@
                 dxSelect(dxSel);
                 stLoad();
                 dipLoadRuns();
+            } else if (tab === 'trading') {
+                trLoad();
             } else if (tab === 'diplive') {
                 stLoad();
             } else {
@@ -2948,7 +2977,7 @@
             wide: 'Uses Scaled’s Hybrid sizing, with a base of 1.5% to 3% as exposure moves from 20% to 40%. Calls lasting 32–200 days, including six-month calls, buy at half the long-call size.',
             balanced15: 'The Flat ₹1 lakh “Balanced” rule run as an account: only calls with windows of a year or more (365+ days), on all 37 indices, buying every 1.5%+ dip at 0.21% of the account, growing with the fall up to 6×. No market filter, no stop, no sector limit. Added 13 Dec 2026; the minimum window moved from 400 to 365 days on 14 Dec, so its forward test starts then.',
             callstart6: 'For the sectors the others never trade (Auto, FMCG, Realty, Energy, Oil & Gas, Defence), which only get 6-month calls. No dip needed: buys the sector at the open after a 32+ day bullish call starts, 10% of the account scaled by volatility (25% cap per sector), and sells 182 days later. No stop, no market filter. Small and steady: about 80% in cash on average. Added 14 Dec 2026.',
-            wide_other: 'Scaled + 6-month calls and Other sectors on one ₹1 crore account, each exactly as on its own tab. Both size their buys on the whole account and share the cash, so Other sectors puts the idle cash to work; Scaled’s Hybrid base reads only Scaled’s own holdings. About half invested on average, fully invested on about a tenth of days. Added 18 Dec 2026.',
+            wide_other: 'One ₹1 crore account. Scaled uses its own exposure for Hybrid sizing and checks the sector’s 200-day average for quarter-size dips. Other sectors has exclusive use of shorter calls on its six indices, sizes buys using sector and Nifty volatility, and holds for 155 calendar days. Revised 20 Dec 2026.',
             lakh: 'Buys a flat ₹1 lakh of the index on every 1%+ fall inside any bullish Cosmic window and sells at the window’s end. No market filter and no stop, so it trades all the time and needs a lot of capital: the backtest peaked at several crore in open lots.'
         };
 
@@ -3256,7 +3285,7 @@
                    The real timing, at ${dipNum(s.metrics.sharpe)}, beats ${dipPct(pl.percentile / 100, 1)} of them.`;
             const picked = s.id === 'balanced15' ? 'Picked on the full 2008–2026 period as the best of many Flat ₹1 lakh sizing rules; its buy size comes from the fixed-ticket rule’s peak capital, which is hindsight.'
                 : s.cfg?.sizing === 'hybrid' ? `Hybrid sizing was selected after comparing sizing rules on 2008–2026 data. Forward results start after ${stDate(s.forward.from)}.`
-                : stCombo(s) ? 'Both rule sets are unchanged from 14 Dec 2026; running them on one account was chosen on 18 Dec 2026 over Balanced 1.5% with Other sectors (CAGR 17.7%, Sharpe 0.90, worst fall −20%) and over splitting the money between two accounts (70/30: 16.0%, 0.98, −19%). Same 2008–2026 data, so it needs the forward test.'
+                : stCombo(s) ? 'The 155-day hold, shorter-call exclusions, sector trend filter and Nifty volatility sizing were selected using the same 2008–2026 history. The revised forward test starts after 20 Dec 2026.'
                 : start ? 'Picked on 14 Dec 2026 on the full 2008–2026 period from about 35,000 setups (dip buys and call starts), from a flat neighbourhood: each half of the period gave Sharpe 0.61 and 1.05, and allowing for the number of setups tried the chance its edge is real is about 85%. Only 74 buys, and Defence (traded since 2022) carries a lot of it.'
                 : 'Selected on the full 2008–2026 period from about 100,000 setups, picked from a flat neighbourhood.';
             document.getElementById('st-robust').innerHTML =
@@ -3277,7 +3306,7 @@
         function stComboTradeCells(x) {
             return [`<span class="text-slate-400">${escapeHtml(ST_PART_SHORT[x.rules] || x.rules || '')}</span>`,
                 x.call_start ? `<span class="text-slate-400">call started</span> ${stDate(x.dip_day)}` : dipPct(x.dip, 1), stSize(x.size_pct),
-                x.call_start ? `Volatility ${dipNum(x.mult, 1)}×`
+                x.call_start ? `Volatility ${dipNum(x.mult, 2)}×`
                     : (x.full_size ? 'Full' : 'Quarter') + (x.short_call ? ' × ½ (shorter call)' : '')
                       + (x.base_pct == null ? '' : `<div class="text-xs text-slate-400">${dipPct(x.base_pct, 2)} base at ${dipPct(x.invested_before, 2)} Scaled holdings</div>`)];
         }
@@ -3369,9 +3398,14 @@
                 head += ' These cached signals predate Hybrid sizing. Update to latest close to recalculate them.';
             }
             if (start) {
-                head += ` No dip or market filter: a sector buys at the next open when a bullish call of ${dipInt(s.cfg.min_wlen)}+ days starts on it, and each buy is sold ${dipInt(s.cfg.hold)} days later.${acctNow}`;
+                head += ` A bullish call of ${dipInt(s.cfg.min_wlen)}+ days triggers a purchase at the next open without a dip. Sell at the last close on or before ${dipInt(s.cfg.hold)} calendar days after purchase.${acctNow}`;
+                if (sig.market_mult != null) {
+                    head += ` Nifty 50’s 60-session volatility is ${sig.nifty_vol60 == null ? 'unavailable' : dipPct(sig.nifty_vol60, 2)}. Apply <strong>${dipNum(sig.market_mult, 2)}×</strong> after sector sizing, up to ${stSize(s.cfg.ticket_cap)} per buy and ${stSize(s.cfg.sec_cap)} per index.`;
+                }
             } else if (plain) {
                 head += ` No market filter: every ${dipPct(-s.cfg.dip, 1)}+ fall inside an open ${dipInt(s.cfg.min_wlen)}+ day window buys.${acctNow}`;
+            } else if (s.cfg?.tier_above200) {
+                head += ` Nifty 50 is ${sig.nifty_below_200dma ? 'below' : 'above'} its 200-day average. Quarter-size dips require a close above the sector’s own 200-day average when available. Skipped dips expire immediately. Full-size dips are exempt.`;
             } else if (acct) {
                 head += ' ' + (sig.nifty_below_200dma
                     ? 'Nifty 50 is <strong class="text-emerald-400">below</strong> its 200-day average, so dips in lagging sectors buy full size.'
@@ -3382,7 +3416,7 @@
             }
             const acts = sig.actions || [];
             const buy = a => start
-                ? `<strong>${stSize(a.size_pct)}</strong> of the account, about <strong>${rs(a.size_pct)}</strong> (${dipNum(a.mult, 1)}× the base ${stSize(s.cfg.frac)} for its volatility). A new ${dipInt(a.call_days)}-day ${escapeHtml(a.driver || '')} call (${escapeHtml(a.confidence || '')}) started: ${escapeHtml(a.target || '')}. Sell at the last close on or before ${stDate(a.sell_by)}.`
+                ? `<strong>${stSize(a.size_pct)}</strong> of the account, about <strong>${rs(a.size_pct)}</strong> (${dipNum(a.mult, 2)}× the ${stSize(s.cfg.frac)} base after ${sig.market_mult == null ? 'sector' : 'sector and market'} volatility sizing, before cash and index limits). A new ${dipInt(a.call_days)}-day ${escapeHtml(a.driver || '')} call (${escapeHtml(a.confidence || '')}) started: ${escapeHtml(a.target || '')}. Sell at the last close on or before ${stDate(a.sell_by)}.`
                 : plain
                 ? `<strong>${stSize(a.size_pct)}</strong> of the account, about <strong>${rs(a.size_pct)}</strong>. The index fell ${dipPct(-a.dip)} at the close, so the buy is ${dipNum(a.mult, 1)}× the base ${stSize(s.cfg.frac)}.`
                 : acct
@@ -3409,10 +3443,11 @@
                     `<span class="text-slate-400">${escapeHtml(r.window.driver || '')} · ${escapeHtml(r.window.confidence || '')}</span>`, `<span class="${stTone(r.ret)}">${dipPct(r.ret, 2)}</span>`,
                     `${stLvl(r.trigger_close)} <span class="text-slate-500">(${dipPct(s.cfg.dip, 1)})</span>`, r.held > 0.00005 ? stSize(r.held) : '—']), [0, 0, 0, 1, 1, 1]);
             else if (acct) watch = stTable(
-                ['Index (ETF)', 'Bullish window ends', 'Call', 'Last close', 'Buys if the index closes at or below', 'Sector vs Nifty, 126 days', core ? 'Would buy?' : 'Size if it dips', 'Held'],
+                ['Index (ETF)', 'Bullish window ends', 'Call', 'Last close', s.cfg.tier_above200 ? 'Dip threshold' : 'Buys if the index closes at or below', 'Sector vs Nifty, 126 days', core ? 'Would buy?' : 'Size if it dips', 'Held'],
                 open.map(r => {
                     const w = r.window;
                     const sz = core ? (r.full_size ? '<span class="text-emerald-400">Yes</span>' : '<span class="text-slate-500">No: ' + (!sig.nifty_below_200dma ? 'Nifty above 200-day' : 'sector not lagging') + '</span>')
+                        : r.tier_blocked ? '<span class="text-slate-400">Skip · sector at or below 200-day average</span>'
                         : (r.full_size ? '<span class="text-emerald-400">Full</span>' : 'Quarter') + (w.long === false ? ' × ½ <span class="text-slate-500">(shorter call)</span>' : '');
                     return [`<strong>${escapeHtml(dipName(r.index))}</strong> ${stEtf(r.etf, r.index)}`, `${stDate(w.end)} <span class="text-slate-500">(${dipInt(w.days)} d)</span>`,
                         `<span class="text-slate-400">${escapeHtml(w.driver || '')} · ${escapeHtml(w.confidence || '')}</span>`, `<span class="${stTone(r.ret)}">${dipPct(r.ret, 2)}</span>`,
@@ -3520,7 +3555,7 @@
             const act = a => (a.type === 'BUY' ? `BUY ${escapeHtml(a.etf || dipName(a.index))} ${acct ? stSize(a.size_pct) : a.lots + ' lot' + (a.lots > 1 ? 's' : '')}`
                 : `SELL ${escapeHtml(a.etf || dipName(a.index))} (${escapeHtml(a.why)})`) + (a.rules ? ` <span class="text-slate-500">· ${escapeHtml(ST_PART_SHORT[a.rules] || a.rules)}</span>` : '');
             document.getElementById('lv-log').innerHTML = rows.length ? stTable(['Close', 'Forward testing?', 'What the rules said'],
-                rows.map(r => [stDate(r.as_of) + (s.cfg?.sizing === 'hybrid' && r.as_of < s.forward.from ? ' · before Hybrid' : ''), r.active ? '<span class="text-emerald-400">yes</span>' : '<span class="text-slate-500">no</span>',
+                rows.map(r => [stDate(r.as_of) + (stCombo(s) && r.as_of < s.forward.from ? ' · prior rules' : s.cfg?.sizing === 'hybrid' && r.as_of < s.forward.from ? ' · before Hybrid' : ''), r.active ? '<span class="text-emerald-400">yes</span>' : '<span class="text-slate-500">no</span>',
                     (r.actions || []).length ? r.actions.map(act).join(' · ') : '<span class="text-slate-500">no trades</span>']))
                 : `<p class="text-sm text-slate-500">Starts with the close on ${stDate((s.forward && s.forward.from) || stData.frozen_on)}, whose orders fill in the first forward session. Each day's update records what every strategy's rules said at that close.</p>`;
         }
@@ -4141,6 +4176,340 @@
                 box.innerHTML = `<div class="text-red-400 text-sm">Couldn't load calls: ${escapeHtml(e.message)}</div>`;
             }
         }
+    </script>
+    <script>
+        // =====================================================================
+        // My trading (agents/trading): your Dhan account, proposals, approvals, cash nudges
+        // =====================================================================
+        const TR_API = '/api/admin/trading';
+        let trData = null, trEtf = null;
+        const TR_TONE = {
+            proposed: 'bg-blue-500/15 text-blue-300', approved: 'bg-blue-500/15 text-blue-300', placing: 'bg-blue-500/15 text-blue-300',
+            placed: 'bg-blue-500/15 text-blue-300', scheduled: 'bg-amber-500/15 text-amber-300', awaiting_funds: 'bg-amber-500/15 text-amber-300',
+            traded: 'bg-emerald-500/15 text-emerald-400', manual: 'bg-emerald-500/15 text-emerald-400', part_filled: 'bg-amber-500/15 text-amber-300',
+            rejected: 'bg-red-500/15 text-red-400', expired: 'bg-slate-600/40 text-slate-300', cancelled: 'bg-slate-600/40 text-slate-300',
+            skipped: 'bg-slate-700/40 text-slate-500'
+        };
+        const TR_LABEL = { awaiting_funds: 'waiting for cash', part_filled: 'part filled', manual: 'done in Dhan', placed: 'placed, not filled yet', scheduled: 'placed at 15:15' };
+        const trIn = 'px-3 py-2 bg-slate-900/50 border border-slate-600 rounded-lg text-white text-sm';
+        const trBtn = 'px-3 py-2 rounded-lg text-sm font-semibold text-white';
+
+        async function trApi(path, body, method) {
+            const r = await fetch(TR_API + path, {
+                method: method || (body ? 'POST' : 'GET'), credentials: 'same-origin',
+                headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok || d.error) throw new Error(d.error || r.statusText);
+            return d;
+        }
+        function trMsg(t, tone) {
+            const el = document.getElementById('tr-msg');
+            el.className = 'text-sm mb-3 ' + (tone === 'err' ? 'text-red-400' : tone === 'ok' ? 'text-emerald-400' : 'text-slate-300');
+            el.textContent = t || '';
+        }
+        async function trLoad() {
+            try { trData = await trApi('/state'); trRender(); }
+            catch (e) { document.getElementById('tr-body').innerHTML = `<p class="text-red-400">Could not load: ${tlEsc(e.message)}</p>`; }
+        }
+        async function trDo(label, fn) {
+            trMsg(label + '…');
+            try { const r = await fn(); trMsg(typeof r === 'string' ? r : label + ': done.', 'ok'); await trLoad(); return r; }
+            catch (e) { trMsg(label + ' failed: ' + e.message, 'err'); }
+        }
+        function trWhen(ts) { return ts ? new Date(ts * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'; }
+        function trBadge(s) { return `<span class="px-2 py-0.5 rounded-full text-xs whitespace-nowrap ${TR_TONE[s] || 'bg-slate-700 text-slate-300'}">${tlEsc(TR_LABEL[s] || s)}</span>`; }
+        function trCard(label, value, sub) {
+            return `<div class="p-3 rounded-lg bg-slate-900/50 border border-slate-700"><div class="text-xs text-slate-400">${label}</div>` +
+                `<div class="text-lg font-semibold mt-1">${value}</div>${sub ? `<div class="text-xs text-slate-500 mt-1">${sub}</div>` : ''}</div>`;
+        }
+        function trSec(title, html, open = true) {
+            return `<details class="mb-5" ${open ? 'open' : ''}><summary class="cursor-pointer text-base font-semibold text-slate-200">${title}</summary><div class="mt-3">${html}</div></details>`;
+        }
+        function trIdx(i) { return i ? tlEsc(dipName(i)) : '<span class="text-slate-500">not traded by the strategy</span>'; }
+        function trWhenOrder(o) { return o.timing === 'close' ? 'at the close' : 'at the open'; }
+
+        function trCashLines(c, opts = {}) {
+            if (!c) return '<p class="text-slate-400">Connect Dhan to check your cash against these orders.</p>';
+            if (!c.buys) return '';
+            if (c.all_fit) return `<p class="text-emerald-400">Cash: Dhan shows ${dipRs(c.available)}; the buys need about ${dipRs(c.need)}. Enough to place everything.</p>`;
+            let h = `<p class="text-amber-300">Cash: Dhan shows ${dipRs(c.available)}; the buys need about ${dipRs(c.need)}. ` +
+                `<strong>Add ${dipRs(c.add_now)}</strong> to place every buy for the open.</p>`;
+            if (c.sells_free > 0) h += `<p class="text-slate-400">The sells free about ${dipRs(c.sells_free)} once they fill at the open. With ${dipRs(c.add_if_wait)} added, the rest can go in after the sells fill (around 9:20 AM).</p>`;
+            if (opts.approve) h += `<p class="text-slate-400">You can approve now: buys that fit go in, the rest wait for cash and Kagger tells you when it arrives.</p>`;
+            return h;
+        }
+
+        function trRender() {
+            const d = trData, st = d.settings, t = d.token, f = d.funds, rep = d.report;
+            document.getElementById('tr-asof').textContent = rep ? `Strategy data to the ${stDate(rep.as_of)} close` : '';
+            const err = new URLSearchParams(location.search).get('trading_error');
+            let h = err ? `<p class="text-red-400 mb-3">Dhan login didn’t finish (${tlEsc(err)}). Try again from Connection.</p>` : '';
+            const conn = st.mode === 'off' ? 'Off' : st.mode === 'sim' ? 'Simulated broker'
+                : t.connected ? (t.expired ? '<span class="text-red-400">Token expired</span>' : 'Dhan connected') : '<span class="text-amber-300">Dhan not connected</span>';
+            const connSub = st.mode === 'dhan' && t.connected
+                ? `Client ${tlEsc(t.client_id || '')} · token until ${trWhen(t.expiry)}${t.poa === true ? ' · DDPI on' : t.poa === false ? ' · DDPI off: sells need CDSL T-PIN' : ''}`
+                : (d.broker_error && st.mode !== 'off' ? tlEsc(d.broker_error) : st.mode === 'off' ? 'Turn on in Connection' : '');
+            const strat = (d.strategies.find(s => s.id === st.strategy) || {}).label || st.strategy;
+            h += `<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">` +
+                trCard('Mode', conn, connSub) +
+                trCard('Cash in Dhan', f ? dipRs(f.available) : '—', f ? `withdrawable ${dipRs(f.withdrawable)}` : '') +
+                trCard('Notional account', dipRs(d.notional), `${dipRs(st.capital)} start + strategy P&L: order sizes use this`) +
+                trCard('Strategy', tlEsc(strat), rep ? `${rep.open_lots} open paper lots · next session ${stDate(rep.next_session)}` : 'no live data yet') + `</div>`;
+
+            const c = d.cash;
+            if (c && c.waiting) {
+                h += `<div class="mb-5 p-4 rounded-lg border border-amber-500/40 bg-amber-500/10"><p class="font-semibold mb-1">${c.waiting} approved buy${c.waiting > 1 ? 's' : ''} waiting for cash</p>` +
+                    trCashLines(c.cash) + `<button onclick="trPlaceReady()" class="${trBtn} mt-2 bg-amber-600 hover:bg-amber-700">Place ready orders</button>` +
+                    `<span class="text-xs text-slate-400 ml-2">Sends the waiting buys the cash now covers, in order of priority.</span></div>`;
+            }
+
+            const props = d.batches.filter(b => b.status === 'proposed');
+            const flight = d.batches.filter(b => b.status !== 'proposed' && b.orders.some(o => o.status !== 'expired' && o.status !== 'skipped'));
+            props.forEach(b => h += trSec(trBatchTitle(b), trProposal(b)));
+            h += trSec('Start-up / realign',
+                `<p class="text-slate-400 mb-3">Compares what you hold in Dhan with the strategy’s open lots, index by index. It proposes buys for the gaps (only lots still worth entering), ` +
+                `sales of ETFs the strategy doesn’t hold (equity ETFs ticked; gold, silver, liquid, debt and global ones unticked) and sales of any excess. ` +
+                `ETFs you keep on the strategy’s indices become strategy lots. Use it to start, or whenever you want to catch up.</p>` +
+                `<button onclick="trRealign()" class="${trBtn} bg-blue-600 hover:bg-blue-700">Plan start-up / realign</button> ` +
+                `<button onclick="trDaily()" class="${trBtn} bg-slate-700 hover:bg-slate-600">Build next-session proposal now</button>`, !props.length);
+            if (flight.length) h += trSec('Orders', flight.map(trFlight).join(''));
+            h += trSec(`Your strategy lots (${d.lots.filter(l => l.status === 'open').length} open)`, trLots(d.lots), false);
+            h += trSec(`Dhan holdings (${d.holdings.length})`, trHoldings(d.holdings), false);
+            h += trSec('Connection', trConnect(d), st.mode === 'off' || (st.mode === 'dhan' && (!t.connected || t.expired)));
+            h += trSec('Settings', trSettings(d), false);
+            if (st.mode === 'sim') h += trSec('Simulated broker', trSim(), true);
+            h += trSec('ETF picks', `<div id="tr-etfs" class="text-slate-400">Open to load.</div>`, false);
+            h += trSec('Activity', trEvents(d.events), false);
+            document.getElementById('tr-body').innerHTML = h;
+            const etfBox = document.getElementById('tr-etfs').closest('details');
+            etfBox.addEventListener('toggle', () => { if (etfBox.open) trLoadEtfs(); });
+        }
+
+        function trBatchTitle(b) {
+            const n = b.orders.filter(o => o.status === 'proposed').length;
+            return b.kind === 'realign' ? `Start-up / realign plan: ${n} orders to approve`
+                : `Proposal for ${stDate(b.session)} (from the ${stDate(b.as_of)} close): ${n} orders to approve`;
+        }
+
+        function trProposal(b) {
+            const rows = b.orders.filter(o => o.status === 'proposed').map(o => {
+                const pick = (o.info || {}).pick || {};
+                const extra = [];
+                if (pick.why) extra.push(`ETF: ${tlEsc(pick.why)}${pick.te != null ? ` (tracking error ${dipPct(pick.te)}, ₹${dipNum(pick.adv_cr)} cr a day)` : ''}`);
+                if (pick.warning) extra.push(`<span class="text-amber-300">${tlEsc(pick.warning)}</span>`);
+                if ((o.info || {}).unrealised != null) extra.push(`unrealised <span class="${stTone(o.info.unrealised)}">${dipRs(o.info.unrealised)}</span> on cost ${dipNum(o.info.avg_price)}: a sale may be taxed`);
+                if ((o.info || {}).t1_qty) extra.push(`<span class="text-amber-300">${dipInt(o.info.t1_qty)} units are still T1 (not delivered yet)</span>`);
+                return [`<input type="checkbox" class="tr-pick-${b.id}" value="${o.id}" ${o.selected ? 'checked' : ''}>`,
+                    `<span class="${o.side === 'BUY' ? 'text-emerald-400' : 'text-red-400'} font-semibold">${o.side}</span>`,
+                    `${tlEsc(o.etf)}<div class="text-xs text-slate-500">${trIdx(o.idx)}</div>`, dipInt(o.qty), dipNum(o.limit_price), dipRs(o.value), trWhenOrder(o),
+                    `${tlEsc(o.reason || '')}${extra.length ? `<div class="text-xs text-slate-500 mt-1">${extra.join('<br>')}</div>` : ''}`];
+            });
+            let h = `<p class="text-xs text-slate-400 mb-2">Notional account ${dipRs((b.info || {}).notional)}. Limits: buys at most ${dipPct(trData.settings.buy_band)} above the reference price, sells at most ${dipPct(trData.settings.sell_band)} below. ` +
+                `Approve before 8:55 AM for the open; after that they go in as day orders.</p>`;
+            h += stTable(['', 'Side', 'ETF', 'Units', 'Limit ₹', 'About', 'When', 'Why'], rows, [0, 0, 0, 1, 1, 1, 0, 0]);
+            h += `<div class="mt-3">${trCashLines((b.info || {}).cash, { approve: true })}</div>`;
+            const skipped = (b.info || {}).skipped || [];
+            if (skipped.length) h += `<p class="text-xs text-slate-500 mt-2">Not proposed: ${skipped.map(x => `${tlEsc(dipName(x.idx))} (${tlEsc(x.reason)})`).join('; ')}</p>`;
+            if (b.kind === 'realign') {
+                const lines = (b.info || {}).lines || [];
+                h += `<details class="mt-3"><summary class="cursor-pointer text-slate-300">The strategy’s ${lines.length} open paper lots: which ones the plan copies</summary><div class="mt-2">` +
+                    stTable(['Index', 'Bought', 'Weight', 'Sold by', 'Copied?'], lines.map(l => [tlEsc(dipName(l.index)), stDate(l.fill_day), dipPct(l.weight, 2), stDate(l.exit_day),
+                        `<span class="${l.use ? 'text-emerald-400' : 'text-slate-500'}">${l.use ? 'yes' : 'no'}</span> <span class="text-xs text-slate-500">${tlEsc(l.why)}</span>`]), [0, 0, 1, 0, 0]) + `</div></details>`;
+                const ad = (b.info || {}).adopt || [];
+                if (ad.length) h += `<p class="text-xs text-slate-400 mt-2">On approval these holdings become strategy lots (less any approved sale): ${ad.map(a => `${dipInt(a.qty)} ${tlEsc(a.symbol)}`).join(', ')}.</p>`;
+            }
+            h += `<div class="mt-3 flex flex-wrap items-center gap-3"><button onclick="trApprove(${b.id})" class="${trBtn} bg-emerald-600 hover:bg-emerald-700">Approve ticked orders</button>` +
+                `<label class="text-xs text-slate-400"><input type="checkbox" id="tr-decline-${b.id}"> don’t propose unticked buys again</label></div>`;
+            return h;
+        }
+
+        function trFlight(b) {
+            const rows = b.orders.filter(o => o.status !== 'skipped' && o.status !== 'proposed').map(o => {
+                const live = ['approved', 'scheduled', 'awaiting_funds', 'placed'].includes(o.status);
+                const acts = live ? `<button class="text-xs text-slate-300 hover:text-white mr-2" onclick="trCancel(${o.id})">Cancel</button>` +
+                    `<button class="text-xs text-slate-300 hover:text-white" onclick="trManual(${o.id}, ${o.qty}, ${o.limit_price || 0})">Done in Dhan</button>` : '';
+                return [trBadge(o.status), `<span class="${o.side === 'BUY' ? 'text-emerald-400' : 'text-red-400'}">${o.side}</span>`, tlEsc(o.etf), dipInt(o.qty),
+                    o.filled_qty ? `${dipInt(o.filled_qty)} at ${dipNum(o.avg_price)}` : '—', dipNum(o.limit_price), trWhenOrder(o),
+                    `${o.error ? `<span class="text-red-400 text-xs">${tlEsc(o.error)}</span>` : ''}${o.broker_order_id ? `<span class="text-xs text-slate-500"> #${tlEsc(o.broker_order_id)}</span>` : ''}`, acts];
+            });
+            return `<p class="text-slate-300 mb-1">${b.kind === 'realign' ? 'Realign' : 'Session ' + stDate(b.session)} · ${tlEsc(b.status)}</p>` +
+                stTable(['Status', 'Side', 'ETF', 'Units', 'Filled', 'Limit ₹', 'When', '', ''], rows, [0, 0, 0, 1, 1, 1, 0, 0, 0]) + '<div class="mb-4"></div>';
+        }
+
+        function trLots(lots) {
+            if (!lots.length) return '<p class="text-slate-500">None yet. Approve a start-up plan or a proposal to start.</p>';
+            return stTable(['Index (ETF)', 'Paper lot', 'Units', 'Cost ₹', 'Now ₹', 'P&L', 'Sold with', 'Source'], lots.map(l => {
+                const open = l.status === 'open', pnl = open && l.price ? l.qty * (l.price - l.avg_price) : l.realized;
+                const r = l.exit_rule || {};
+                return [`${tlEsc(dipName(l.idx))} <span class="text-slate-500">${tlEsc(l.etf)}</span>`, `<span class="text-xs text-slate-400">${tlEsc(l.model_key)}</span>`,
+                    open ? dipInt(l.qty) : '<span class="text-slate-500">closed</span>', dipNum(l.avg_price), open ? dipNum(l.price) : dipNum(l.exit_price),
+                    `<span class="${stTone(pnl)}">${dipRs(pnl)}</span>`, r.exit_day ? `${r.kind === 'hold' ? 'hold ends' : 'window ends'} ${stDate(r.exit_day)}` : 'the paper lot',
+                    tlEsc(l.source || '')];
+            }), [0, 0, 1, 1, 1, 1, 0, 0]);
+        }
+
+        function trHoldings(hs) {
+            if (!hs.length) return '<p class="text-slate-500">No holdings (or Dhan not connected).</p>';
+            return stTable(['Symbol', 'Tracks', 'Units', 'Avg cost ₹', 'Last ₹', 'Value'], hs.map(x => [tlEsc(x.symbol) + (x.etf_kind ? ` <span class="text-xs text-slate-500">${tlEsc(x.etf_kind)} ETF</span>` : ''),
+                x.index ? tlEsc(dipName(x.index)) : '<span class="text-slate-500">—</span>', dipInt(x.qty), dipNum(x.avg_price), dipNum(x.ltp), dipRs(x.qty * (x.ltp || x.avg_price))]), [0, 0, 1, 1, 1, 1]);
+        }
+
+        function trConnect(d) {
+            const st = d.settings, t = d.token, cb = location.origin + '/api/admin/trading/dhan/callback';
+            return `<div class="flex flex-wrap items-end gap-3 mb-4">
+                <div><label class="block text-xs text-slate-400 mb-1">Mode</label><select id="tr-mode" class="${trIn}" onchange="trSaveMode(this.value)">
+                    ${[['off', 'Off'], ['sim', 'Simulated broker (dry run)'], ['dhan', 'Dhan (live)']].map(([v, l]) => `<option value="${v}" ${st.mode === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+                <div><label class="block text-xs text-slate-400 mb-1">Dhan client ID</label><input id="tr-cid" class="${trIn} w-36" value="${tlEsc(st.dhan_client_id || '')}"></div>
+            </div>
+            <p class="text-slate-300 font-medium mb-1">Option 1: Dhan login (API key + secret; best)</p>
+            <p class="text-xs text-slate-400 mb-2">On web.dhan.co › Profile › Trading &amp; Data APIs, create an API key with this redirect URL: <code class="text-slate-300">${tlEsc(cb)}</code>. Paste the key and secret here, then log in with Dhan. The token lasts 24 hours; Kagger renews it before it lapses${st.auto_renew ? '' : ' (auto-renew is off in Settings)'}.</p>
+            <div class="flex flex-wrap items-end gap-3 mb-4">
+                <div><label class="block text-xs text-slate-400 mb-1">API key</label><input id="tr-appid" class="${trIn} w-56" value="${tlEsc(st.dhan_app_id || '')}"></div>
+                <div><label class="block text-xs text-slate-400 mb-1">API secret</label><input id="tr-secret" type="password" autocomplete="off" class="${trIn} w-56" placeholder="${d.has_app_secret ? 'saved (leave blank to keep)' : ''}"></div>
+                <button onclick="trSaveKeys()" class="${trBtn} bg-slate-700 hover:bg-slate-600">Save</button>
+                <a href="${TR_API}/dhan/connect" class="${trBtn} bg-blue-600 hover:bg-blue-700">Log in with Dhan</a>
+            </div>
+            <p class="text-slate-300 font-medium mb-1">Option 2: paste an access token</p>
+            <p class="text-xs text-slate-400 mb-2">Generate one on web.dhan.co › Profile › Trading &amp; Data APIs. It lasts 24 hours.</p>
+            <div class="flex flex-wrap items-end gap-3 mb-4">
+                <textarea id="tr-token" rows="2" class="${trIn} w-full max-w-xl" placeholder="access token"></textarea>
+                <button onclick="trSaveToken()" class="${trBtn} bg-slate-700 hover:bg-slate-600">Save token</button>
+            </div>
+            <div class="flex flex-wrap gap-3 mb-3">
+                ${t.connected ? `<button onclick="trDo('Renew token', () => trApi('/renew', {}))" class="${trBtn} bg-slate-700 hover:bg-slate-600">Renew token now</button>
+                <button onclick="if (confirm('Disconnect Dhan? Kagger stops checking cash and placing orders until you connect again.')) trDo('Disconnect', () => trApi('/disconnect', {}))" class="${trBtn} bg-slate-700 hover:bg-slate-600">Disconnect</button>` : ''}
+                <button onclick="trCheckIp()" class="${trBtn} bg-slate-700 hover:bg-slate-600">Check static IP</button>
+                <button onclick="trDo('Test notification', async () => { const r = await trApi('/test-notify', {}); return r.sent.length ? 'Sent by ' + r.sent.join(', ') : 'Logged only: set an email (and RESEND_API_KEY) or Telegram in Settings'; })" class="${trBtn} bg-slate-700 hover:bg-slate-600">Send test notification</button>
+            </div>
+            <div id="tr-ip" class="text-xs text-slate-400"></div>
+            <p class="text-xs text-slate-500 mt-2">Dhan accepts orders only from a static IP you whitelist (two slots; a change locks for 7 days). Reading holdings, cash and order status works from anywhere. ` +
+                `If the server’s IP isn’t whitelisted yet, use “Done in Dhan” after placing an approved order yourself.</p>`;
+        }
+
+        function trSettings(d) {
+            const st = d.settings;
+            const f = (id, label, val, w = 'w-32', type = 'number', step = 'any') =>
+                `<div><label class="block text-xs text-slate-400 mb-1">${label}</label><input id="tr-s-${id}" type="${type}" step="${step}" class="${trIn} ${w}" value="${tlEsc(val)}"></div>`;
+            return `<div class="flex flex-wrap items-end gap-3 mb-3">
+                <div><label class="block text-xs text-slate-400 mb-1">Strategy your account follows</label><select id="tr-s-strategy" class="${trIn}">
+                    ${d.strategies.map(s => `<option value="${s.id}" ${s.id === st.strategy ? 'selected' : ''}>${tlEsc(s.label)}</option>`).join('')}</select></div>
+                ${f('capital', 'Notional starting account ₹', st.capital, 'w-40')}
+                ${f('buy_band', 'Buy limit above price', st.buy_band, 'w-28')}
+                ${f('sell_band', 'Sell limit below price', st.sell_band, 'w-28')}
+                ${f('min_order', 'Smallest order ₹', st.min_order, 'w-28')}
+            </div>
+            <div class="flex flex-wrap items-end gap-3 mb-3">
+                <label class="text-sm text-slate-300 pb-2"><input type="checkbox" id="tr-s-catch_up" ${st.catch_up ? 'checked' : ''}> Catch up on paper lots I don’t hold</label>
+                ${f('callstart_max_elapsed', 'Call-start lots: most of hold gone', st.callstart_max_elapsed, 'w-28')}
+                ${f('callstart_min_left', '… and sessions left at least', st.callstart_min_left, 'w-28')}
+                ${f('dip_min_left', 'Dip lots: sessions left at least', st.dip_min_left, 'w-28')}
+            </div>
+            <div class="flex flex-wrap items-end gap-3 mb-3">
+                ${f('notify_email', 'Email notifications to', st.notify_email, 'w-64', 'email')}
+                ${f('telegram_chat_id', 'Telegram chat ID (needs TELEGRAM_BOT_TOKEN)', st.telegram_chat_id, 'w-48', 'text')}
+                <label class="text-sm text-slate-300 pb-2"><input type="checkbox" id="tr-s-auto_renew" ${st.auto_renew ? 'checked' : ''}> Renew the Dhan token automatically</label>
+            </div>
+            <button onclick="trSaveSettings()" class="${trBtn} bg-blue-600 hover:bg-blue-700">Save settings</button>
+            <p class="text-xs text-slate-500 mt-2">Bands are fractions (0.015 = 1.5%). The catch-up rules come from the 20 Dec study of late entries: buying partway into a call-start hold kept its edge for about the first half.</p>`;
+        }
+
+        function trSim() {
+            return `<p class="text-xs text-slate-400 mb-2">A pretend broker for trying the whole flow. Orders fill at the price they were sized at, after the next 9:15 open, or now with “Fill pending orders”.</p>
+            <div class="flex flex-wrap items-end gap-3">
+                <div><label class="block text-xs text-slate-400 mb-1">Cash ₹</label><input id="tr-sim-cash" type="number" class="${trIn} w-36" value="500000"></div>
+                <div><label class="block text-xs text-slate-400 mb-1">Holdings (optional JSON)</label><input id="tr-sim-h" class="${trIn} w-96" placeholder='{"NIFTYBEES": {"qty": 1000, "avg_price": 250, "ltp": 280, "isin": "INF204KB14I2"}}'></div>
+                <button onclick="trSim2('reset')" class="${trBtn} bg-slate-700 hover:bg-slate-600">Reset</button>
+                <button onclick="trSim2('add_cash')" class="${trBtn} bg-slate-700 hover:bg-slate-600">Add this cash</button>
+                <button onclick="trSim2('fill')" class="${trBtn} bg-slate-700 hover:bg-slate-600">Fill pending orders</button>
+            </div>`;
+        }
+
+        function trEvents(ev) {
+            if (!ev.length) return '<p class="text-slate-500">Nothing yet.</p>';
+            return `<div class="max-h-80 overflow-y-auto">` + stTable(['When', 'What', ''], ev.map(e => [trWhen(e.ts), tlEsc(e.kind), tlEsc(e.msg)]), [0, 0, 0]) + `</div>`;
+        }
+
+        async function trLoadEtfs() {
+            const el = document.getElementById('tr-etfs');
+            try {
+                const m = await trApi('/etfs');
+                const rows = Object.entries(m.etfs || {}).sort((a, b) => a[1].index.localeCompare(b[1].index) || b[1].adv_cr - a[1].adv_cr);
+                el.innerHTML = `<p class="text-xs text-slate-400 mb-2">For each index the pick is the most traded ETF among those that track it best (tracking error within 1 point a year of the best, tracking difference within 0.5 point); one you already hold wins if it qualifies. ` +
+                    `${m.at ? 'Measured ' + trWhen(m.at) + '.' : 'Not measured yet: picks use the 13 Dec liquidity ranking.'}${m.running ? ' <span class="text-amber-300">Measuring now…</span>' : ''}</p>` +
+                    (rows.length ? stTable(['Index', 'ETF', 'Fund house', '₹ cr a day', 'Tracking error', 'Tracking diff (1y)', 'Last close'],
+                        rows.map(([s, x]) => [tlEsc(dipName(x.index)), tlEsc(s), tlEsc(x.amc), dipNum(x.adv_cr), dipPct(x.te, 2), dipSigned(x.td, 2), `${dipNum(x.last_close)} <span class="text-xs text-slate-500">${stDate(x.last_date)}</span>`]),
+                        [0, 0, 0, 1, 1, 1, 1]) : '') +
+                    `<button onclick="trMeasure()" class="${trBtn} mt-3 bg-slate-700 hover:bg-slate-600">Measure ETFs now</button>`;
+            } catch (e) { el.innerHTML = `<span class="text-red-400">${tlEsc(e.message)}</span>`; }
+        }
+        async function trMeasure() {
+            await trApi('/etfs', {});
+            trMsg('Measuring ETFs from TradingView (a minute or two)…');
+            setTimeout(trLoadEtfs, 1500);
+        }
+
+        // ---- actions ----
+        function trSaveMode(mode) { trDo('Mode', () => trApi('/settings', { mode })); }
+        function trSaveKeys() {
+            const body = { dhan_client_id: document.getElementById('tr-cid').value.trim(), dhan_app_id: document.getElementById('tr-appid').value.trim() };
+            const sec = document.getElementById('tr-secret').value.trim();
+            if (sec) body.dhan_app_secret = sec;
+            trDo('Save API key', () => trApi('/settings', body));
+        }
+        function trSaveToken() {
+            const token = document.getElementById('tr-token').value.trim(), client_id = document.getElementById('tr-cid').value.trim();
+            trDo('Save token', async () => { const r = await trApi('/token', { token, client_id }); return r.ok ? 'Token saved and accepted by Dhan.' : r.error; });
+        }
+        function trSaveSettings() {
+            const v = id => document.getElementById('tr-s-' + id);
+            const body = { strategy: v('strategy').value, catch_up: v('catch_up').checked, auto_renew: v('auto_renew').checked,
+                notify_email: v('notify_email').value.trim(), telegram_chat_id: v('telegram_chat_id').value.trim() };
+            ['capital', 'buy_band', 'sell_band', 'min_order', 'callstart_max_elapsed', 'callstart_min_left', 'dip_min_left'].forEach(k => body[k] = +v(k).value);
+            trDo('Save settings', () => trApi('/settings', body));
+        }
+        async function trCheckIp() {
+            const el = document.getElementById('tr-ip');
+            el.textContent = 'Checking…';
+            try {
+                const r = await trApi('/ip');
+                const ips = r.dhan ? [r.dhan.primaryIP, r.dhan.secondaryIP].filter(Boolean) : [];
+                const ok = r.server_ip && ips.includes(r.server_ip);
+                el.innerHTML = `This server’s outgoing IP: <strong>${tlEsc(r.server_ip || 'unknown')}</strong>. Dhan whitelist: ${ips.length ? tlEsc(ips.join(', ')) : (r.dhan_error ? tlEsc(r.dhan_error) : 'none set')}. ` +
+                    (ok ? '<span class="text-emerald-400">Orders can go in from here.</span>' : '<span class="text-amber-300">Orders from this server will be refused until its IP is whitelisted (Azure needs a NAT gateway for a fixed IP).</span>');
+            } catch (e) { el.textContent = e.message; }
+        }
+        function trRealign() { trDo('Plan start-up / realign', async () => { const r = await trApi('/realign', {}); return `Plan ready: ${r.batch.orders.length} orders. Review and approve below.`; }); }
+        function trDaily() { trDo('Build proposal', async () => { const r = await trApi('/daily', { force: true }); return r.batch ? `Proposal ${r.batch.id}: ${r.batch.orders.length} orders.` : 'No proposal (trading off or no live data).'; }); }
+        function trApprove(bid) {
+            const ids = [...document.querySelectorAll('.tr-pick-' + bid)].filter(x => x.checked).map(x => +x.value);
+            const decline = document.getElementById('tr-decline-' + bid).checked;
+            if (!confirm(`Approve ${ids.length} order${ids.length === 1 ? '' : 's'}? Sells and the buys your cash covers go to ${trData.settings.mode === 'sim' ? 'the simulated broker' : 'Dhan'} now (after-market orders if the market is shut); the rest wait for cash.`)) return;
+            trDo('Approve', async () => {
+                const r = await trApi(`/batch/${bid}/approve`, { orders: ids, decline_unselected: decline });
+                return `Placed ${r.placed}.` + (r.waiting ? ` ${r.waiting} buy${r.waiting > 1 ? 's' : ''} waiting for cash: add ${dipRs(r.cash.add_now)}.` : '');
+            });
+        }
+        function trPlaceReady() {
+            trDo('Place ready orders', async () => { const r = await trApi('/place-ready', {}); return `Placed ${r.placed}.` + (r.waiting ? ` ${r.waiting} still waiting: add ${dipRs(r.cash.add_now)}.` : ' Nothing left waiting.'); });
+        }
+        function trCancel(id) { if (confirm('Cancel this order?')) trDo('Cancel', () => trApi(`/order/${id}/cancel`, {})); }
+        function trManual(id, qty, price) {
+            const q = prompt('Units you bought or sold in Dhan:', qty); if (q == null) return;
+            const p = prompt('Average price:', price); if (p == null) return;
+            trDo('Record', () => trApi(`/order/${id}/manual`, { qty: +q, price: +p }));
+        }
+        function trSim2(action) {
+            const body = { action };
+            if (action === 'reset') {
+                body.cash = +document.getElementById('tr-sim-cash').value;
+                const h = document.getElementById('tr-sim-h').value.trim();
+                if (h) { try { body.holdings = JSON.parse(h); } catch (e) { trMsg('Holdings JSON: ' + e.message, 'err'); return; } }
+            }
+            if (action === 'add_cash') body.amount = +document.getElementById('tr-sim-cash').value;
+            trDo('Simulated broker', () => trApi('/sim', body));
+        }
+        if (location.hash === '#trading') document.addEventListener('DOMContentLoaded', () => switchTab('trading'));
     </script>
 </body>
 

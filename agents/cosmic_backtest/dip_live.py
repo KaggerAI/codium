@@ -240,39 +240,42 @@ STRATEGIES.append({
            "points above cash, with a worst fall of -6%."),
     ]})
 
-# Scaled + 6-month calls and Other sectors on one account (2026-12-18, at the user's request). Both rule sets are the
-# ones above, unchanged; the "why" figures come from the 2026-12-18 comparison (scratch combo.py).
-_SPEC = {s["id"]: s for s in STRATEGIES}
+# The merged account has its own entry filters, holding period and sizing. Retain its original ID for the log.
 STRATEGIES.append({
     "id": "wide_other", "kind": "account", "label": "Scaled + 6-month calls and Other sectors, one account",
-    "cfg": L.COMBO_WIDE_OTHER, "frozen_on": "2026-12-18", "parts": ["wide", "callstart6"],
+    "cfg": L.COMBO_WIDE_OTHER, "frozen_on": "2026-12-20", "parts": ["wide", "callstart6"],
     "rules": [
-        _R("One account runs two rule sets: Scaled + 6-month calls (buys dips inside long and 6-month bullish calls) and "
-           "Other sectors (buys Auto, FMCG, Realty, Energy, Oil & Gas or Defence when a 6-month call starts). Both are "
-           "exactly as on their own tabs.",
-           "Other sectors is about 80% in cash, so on the same money it puts idle cash to work instead of taking money "
-           "away from Scaled + 6-month calls. One account: CAGR 20.4%, Sharpe 0.97, worst fall -29%. Splitting the money "
-           "70/30 between two accounts: 16.0%, 0.98, -19%. Scaled + 6-month calls alone: 18.0%, 0.90, -27%. Balanced "
-           "1.5% with Other sectors on one account: 17.7%, 0.90, -20%."),
-        _R("Each rule set sizes its buys as a share of the whole account (valued at the previous close). Scaled's "
-           "Hybrid base reads only Scaled's own holdings as a share of the account.",
-           "That keeps Hybrid sizing as it was tested. Counting Other sectors' holdings too gives CAGR 19.8%, Sharpe "
-           "0.88, worst fall -31%."),
-        _R("The two share the cash, with no borrowing. On the same open Scaled + 6-month calls buys first; a buy the "
-           "cash can't cover is cut to the cash left, or skipped if that is under its minimum. Each rule set's cap per "
-           "index counts both rule sets' holdings in that index.",
-           "The account is about half invested on average but fully invested on about a tenth of days (much of 2016, "
-           "mid-2020, early 2022, mid-2023 and Oct 2026), when cash runs short: in the backtest it made 1,034 Scaled "
-           "buys (1,078 alone) and 71 Other sectors buys (74 alone). Which "
-           "one buys first made no difference. In the backtest the two met only on FMCG, Realty and Defence."),
-    ] + [_R("Scaled + 6-month calls: " + r["rule"], r["why"]) for r in _SPEC["wide"]["rules"][:-1]]
-      + [_R("Other sectors: " + r["rule"], r["why"]) for r in _SPEC["callstart6"]["rules"][:-1]] + [
-        _R("Idle cash sits in a liquid fund (6.5% a year assumed) and holdings earn a 1% a year dividend allowance. "
-           "Costs: about 0.07% per buy and 0.06% + Rs 15 per sell.",
-           "About half the account is in cash on average, so what the cash earns still matters."),
+        _R("Scaled and Other sectors share one account without borrowing. Both size purchases on the whole account. "
+           "Scaled buys first at the open. Each index cap includes both strategies' holdings.",
+           "Sharing cash lets one strategy invest when the other has few signals."),
+        _R("Scaled buys dips of at least 1.5% at the next open during bullish HIGH or MEDIUM calls on the 17 eligible "
+           "indices. Calls lasting 201 days or more take priority. Calls lasting 32 to 200 days qualify at half size "
+           "outside the six Other sectors indices only.",
+           "Reserving those shorter calls for Other sectors avoids repeated dip purchases in the same sectors."),
+        _R("Scaled uses its own holdings as a share of the account for Hybrid sizing. The base rises linearly from "
+           "1.5% at 20% exposure to 3% at 40% exposure and stays at those limits outside that range. Multiply by "
+           "the dip divided by 3% (up to 3 times) and by the sector volatility multiplier. " + _VOL_RULE),
+        _R("Scaled uses full size when Nifty 50 is below its 200-day average and the sector trails Nifty over "
+           "126 sessions. Otherwise it uses quarter size only if the sector closes above its own 200-day average "
+           "or has less than 200 sessions of history.",
+           "A failed quarter-size dip is discarded. A recovery alone cannot trigger an order. A fresh qualifying "
+           "dip is required. The sector average does not restrict full-size signals."),
+        _R("Scaled buys at most once per index per day, up to 50% per index. Skip orders below 20% of the Hybrid "
+           "base. Sell at the last close of the call window or at the next open after a close 25% below entry."),
+        _R("Other sectors buys Auto, Energy, FMCG, Realty, Defence or Oil & Gas at the open after a bullish HIGH or "
+           "MEDIUM call of at least 32 days starts. No dip is required."),
+        _R("Other sectors starts at 10% of the account. Apply the sector volatility multiplier, then multiply by "
+           "20% divided by Nifty 50's annualised volatility over 60 sessions, capped at 1.5 times.",
+           "Higher market volatility leaves more cash available for Scaled. Both volatility estimates use the "
+           "signal day's close."),
+        _R("Other sectors buys at most once per index per day. Limit each buy to 20% of the account and combined "
+           "holdings to 25% per index for these orders. Skip purchases below 2% after limits."),
+        _R("Other sectors sells at the last trading close on or before 155 calendar days after purchase. "
+           "There is no stop loss on these holdings."),
+        _R("Idle cash earns an assumed 6.5% per year and holdings earn a 1% annual dividend allowance. "
+           "Costs are about 0.07% per buy and 0.06% plus Rs 15 per sale."),
     ],
 })
-assert all("Idle cash" in _SPEC[k]["rules"][-1]["rule"] for k in ("wide", "callstart6"))
 
 # The Rs 1 lakh-per-dip family as the backtest tab runs it (12 variants), for the rules list there.
 LAKH_RULES = [
@@ -494,7 +497,8 @@ def strategy_report(data, market, spec, draws, log):
             "forward": _d(cal[tr["fill_t"]]) > frozen,
         }
         if combo:
-            rec.update(part=int(tr["part"]), rules=spec["parts"][tr["part"]], call_start=pstart)
+            # Use the actual sizing equity, which includes cash interest and dividends credited before the open.
+            rec.update(part=int(tr["part"]), rules=spec["parts"][tr["part"]], call_start=pstart, size_pct=tr["size_pct"])
         if pc.get("sizing") == "hybrid":   # the part's own holdings as a share of the account (all of it, alone)
             invested = float(out["part_exposure"][tr.get("part", 0)][tr["fill_t"] - 1])
             rec.update(invested_before=invested, base_pct=L.base_fraction(pc, invested))
@@ -536,7 +540,7 @@ def strategy_report(data, market, spec, draws, log):
     # A combo does this for each of its rule sets on the one account.
     def no_calls(p, h):
         c2 = dict(p, hold=h, nocosmic=True)
-        for key in ("min_wlen", "conf", "short_w", "short_min", "entry"):
+        for key in ("min_wlen", "conf", "short_w", "short_min", "short_exclude", "entry"):
             c2.pop(key, None)
         if p.get("entry") == "call_start":
             c2["dip"] = -0.015
@@ -632,6 +636,7 @@ def next_signal_callstart(data, spec, out, opened, state=None, own_invested=None
     held_w, cash_w, gross_w = st["held_w"], st["cash_w"], st["gross_w"]
     b_rate = ds.cost_model(L.HS)[0](1.0)
     frac = cfg["frac"]
+    nifty_vol = F["vol60"][t, nifty]
     sell_by = {}
     for p in opened:
         sell_by.setdefault(p["index"], []).append(p["sell_by"])
@@ -660,7 +665,7 @@ def next_signal_callstart(data, spec, out, opened, state=None, own_invested=None
         new = [w for w in calls if w["new"]]
         if new:
             w = new[0]
-            mult = float(np.clip(0.20 / max(0.2 if not np.isfinite(vol) else vol, 0.05), 0.5, 2.0)) if cfg.get("voltarget") else 1.0
+            mult = float(L.volatility_multiplier(cfg, vol, nifty_vol)) if cfg.get("voltarget") else 1.0
             want = frac * mult
             limits = {"sector cap": cfg.get("sec_cap", 0.25) - held_w[i], "account cap": cfg.get("gross_cap", 1.0) - gross_w,
                       "cash": cash_w / (1 + b_rate)}
@@ -674,6 +679,9 @@ def next_signal_callstart(data, spec, out, opened, state=None, own_invested=None
                 held_w[i] += amt
                 gross_w += amt
                 cash_w -= amt * (1 + b_rate)
+            elif want < 0.2 * frac:
+                row["action"] = {"type": "SKIP", "why": "volatility-adjusted size %.2f%% is under the %.0f%% minimum buy"
+                                 % (want * 100, 0.2 * frac * 100)}
             else:
                 name = min(limits, key=limits.get)
                 row["action"] = {"type": "SKIP", "why": "a new %d-day call started, but the %s leaves room for only %.1f%% "
@@ -685,8 +693,12 @@ def next_signal_callstart(data, spec, out, opened, state=None, own_invested=None
             actions.append({"type": "SELL", "index": p["index"], "etf": p["etf"], "why": "%d days held" % cfg["hold"],
                             "when": "at the close on %s" % _d(nxt), "weight": p["weight"]})
     st["cash_w"], st["gross_w"] = cash_w, gross_w
-    return {"as_of": _d(last), "next_session": _d(nxt), "nifty_below_200dma": nifty_below,
-            "invested": float(held_w.sum()), "cash": float(cash_w), "actions": actions, "rows": rows}
+    signal = {"as_of": _d(last), "next_session": _d(nxt), "nifty_below_200dma": nifty_below,
+              "invested": float(held_w.sum()), "cash": float(cash_w), "actions": actions, "rows": rows}
+    if cfg.get("market_vol_target"):
+        signal.update(nifty_vol60=float(nifty_vol) if np.isfinite(nifty_vol) else None,
+                      market_mult=float(L.market_multiplier(cfg, nifty_vol)))
+    return signal
 
 
 def next_signal(data, spec, out, opened, state=None, own_invested=None):
@@ -727,7 +739,8 @@ def next_signal(data, spec, out, opened, state=None, own_invested=None):
                 continue
             wlen = (end - eff).days
             is_long = wlen >= cfg.get("min_wlen", 0)
-            if not is_long and not (cfg.get("short_w") and wlen >= cfg.get("short_min", 0)):
+            if not is_long and (not cfg.get("short_w") or wlen < cfg.get("short_min", 0)
+                                or k in cfg.get("short_exclude", ())):
                 continue
             wins.append({"end": b["window_end"], "days": wlen, "driver": b.get("driver"), "target": b.get("target"),
                          "confidence": (b.get("confidence") or "").replace(" CONFIDENCE", ""), "long": is_long})
@@ -744,7 +757,11 @@ def next_signal(data, spec, out, opened, state=None, own_invested=None):
                "windows": len(wins), "lagging": lagging, "mom_rel": None if not np.isfinite(mom) else float(mom),
                "vol60": None if not np.isfinite(vol) else float(vol), "full_size": core, "held": float(held_w[i]),
                "trigger_close": float(C[t, i] * (1 + dip)), "action": None}
-        if wins and ret is not None and ret <= dip and (core or cfg.get("tier_w")):
+        if cfg.get("tier_above200"):
+            row["tier_blocked"] = bool(not core and F["has200"][t, i] and not F["above200"][t, i])
+        if wins and ret is not None and ret <= dip and row.get("tier_blocked"):
+            row["action"] = {"type": "SKIP", "why": "sector at or below its 200-day average. A new dip is required"}
+        elif wins and ret is not None and ret <= dip and (core or cfg.get("tier_w")):
             mult = 1.0 if core else float(cfg.get("tier_w"))
             short_call = not wins[0]["long"]
             if short_call:
@@ -752,8 +769,7 @@ def next_signal(data, spec, out, opened, state=None, own_invested=None):
             if cfg.get("prop"):
                 mult *= float(np.clip((ret / cfg.get("prop_ref", -0.03)) ** cfg["prop"], 0, cfg.get("prop_cap", 3.0)))
             if cfg.get("voltarget"):
-                v = 0.2 if not np.isfinite(vol) else vol
-                mult *= float(np.clip(0.20 / max(v, 0.05), 0.5, 2.0))
+                mult *= float(L.volatility_multiplier(cfg, vol))
             want = frac * mult
             limits = {"sector cap": cfg.get("sec_cap", 0.25) - held_w[i], "account cap": cfg.get("gross_cap", 1.0) - gross_w,
                       "cash": cash_w / (1 + b_rate)}
@@ -1019,6 +1035,11 @@ def execute(draws=200, workers=None, log=print, fresh=False, trigger="manual", a
         })
         write_json(os.path.join(d, "latest.json"), res)
         append_signal_log(res)
+        try:   # your account's orders for the next session (agents/trading; does nothing while trading is off)
+            from agents.trading.service import on_refresh
+            on_refresh(log)
+        except Exception as e:
+            log("trading hook failed: %s" % e)
         status.update(state="complete", progress=100, finished_at=time.time(),
                       message="Complete in %ds" % int(time.time() - t0))
         log("complete in %ds" % int(time.time() - t0))

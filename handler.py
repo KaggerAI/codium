@@ -13246,6 +13246,10 @@ register_cosmic_micro_routes(app, call_openai_api, get_any_cache, get_analysis_f
 from agents.cosmic_backtest.routes import register_cosmic_backtest_routes
 register_cosmic_backtest_routes(app, check_admin_auth)
 
+# My trading (admin only): your Dhan account following one live dip strategy, with approvals. See agents/trading/.
+from agents.trading.routes import register_trading_routes
+register_trading_routes(app, check_admin_auth)
+
 # Register Financial Document Summarizer Agent routes
 from agents.document_summarizer_agent import register_doc_summarizer_routes
 register_doc_summarizer_routes(app, call_openai_api)

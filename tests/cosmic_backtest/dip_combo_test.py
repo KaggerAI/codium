@@ -81,3 +81,109 @@ def test_combo_signal_runs_the_parts_in_order_on_one_account():
     skip = next(r["action"] for r in sig["parts"][1]["rows"] if r["index"] == "CNXAUTO")
     assert skip["type"] == "SKIP" and "cash" in skip["why"]
     assert sig["invested_after"] == pytest.approx(.98)
+
+
+def _merged_data(index, days):
+    names = lab.ETF17 + ["CNXENERGY"]
+    cal = pd.bdate_range("2026-01-07", periods=145)
+    close = np.full((len(cal), len(names)), 100.)
+    feats = dict(above200=np.zeros_like(close, bool), has200=np.ones_like(close, bool),
+                 mom_rel=np.full_like(close, -.1), vol60=np.full_like(close, .2), dd252=np.zeros_like(close))
+    bucket = dict(id=0, index=index, window_start=cal[1], signal_day=cal[1],
+                  window_end=cal[1] + pd.Timedelta(days=days), confidence="HIGH CONFIDENCE")
+    return dict(cal=cal, last_day=cal[-1], names=names, first_t=1, C=close, O=close.copy(),
+                feats=feats, buckets=[bucket])
+
+
+def _signal(data, t=1, held=0., opened=()):
+    # The live calculation sees prices only up to the signal close.
+    view = dict(data, cal=data["cal"][:t + 1], C=data["C"][:t + 1])
+    out = dict(equity=np.ones(t + 1), cash=(1 - held) * lab.CAPITAL, units=np.zeros(len(data["names"])),
+               part_exposure=np.zeros((2, t + 1)))
+    out["units"][data["names"].index("CNXAUTO")] = held * lab.CAPITAL / 100
+    spec = next(s for s in live.STRATEGIES if s["id"] == "wide_other")
+    return live.next_signal_combo(view, spec, out, opened)
+
+
+def test_merged_rules_are_local_to_the_account():
+    wide, other = lab.COMBO_WIDE_OTHER["parts"]
+    assert wide == dict(lab.WIDE_STRATEGY, short_exclude=lab.OTHER6, tier_above200=True)
+    assert other == dict(lab.CALLSTART_STRATEGY, hold=155, market_vol_target=.20, market_mult_cap=1.5,
+                         ticket_cap=.20)
+    assert "short_exclude" not in lab.WIDE_STRATEGY and "tier_above200" not in lab.WIDE_STRATEGY
+    assert lab.CALLSTART_STRATEGY["hold"] == 182
+    assert "market_vol_target" not in lab.CALLSTART_STRATEGY and "ticket_cap" not in lab.CALLSTART_STRATEGY
+
+
+@pytest.mark.parametrize("index,days,lagging,has200,above200,expected", [
+    ("CNXAUTO", 200, True, True, True, None),          # reserved for Other sectors
+    ("CNXAUTO", 201, True, True, False, .015),         # long calls and full size are exempt
+    ("BANKNIFTY", 182, True, True, False, .0075),      # non-overlapping short call
+    ("BANKNIFTY", 365, False, True, False, None),      # quarter tier fails the trend filter
+    ("BANKNIFTY", 365, False, True, True, .00375),
+    ("BANKNIFTY", 365, False, False, False, .00375),   # less than 200 sessions
+])
+def test_scaled_entries_match_replay(index, days, lagging, has200, above200, expected):
+    data = _merged_data(index, days)
+    c = data["names"].index(index)
+    data["C"][1, c] = 97.
+    f = data["feats"]
+    f["mom_rel"][1:, c] = -.1 if lagging else .1
+    f["has200"][1, c], f["above200"][1, c] = has200, above200
+    ev = _events([(c, 2, 100)]).assign(dip=-.03, wlen=days)
+    ev = lab._add_event_features(ev, data)
+    out = lab.simulate(data, lab.COMBO_WIDE_OTHER["parts"][0], events=ev, record=True)
+    sig = _signal(data)["parts"][0]
+    if expected is not None:
+        assert [a["size_pct"] for a in sig["actions"]] == pytest.approx([expected])
+        assert [tr["size_pct"] for tr in out["trades"]] == pytest.approx([expected])
+    else:
+        assert sig["actions"] == [] and out["trades"] == []
+        assert lab.simulate(data, lab.WIDE_STRATEGY, events=ev)["n_buys"] == 1
+        if not lagging:
+            row = next(r for r in sig["rows"] if r["index"] == index)
+            assert row["action"]["type"] == "SKIP" and "200-day" in row["action"]["why"]
+            f["above200"][2:, c] = True
+            assert _signal(data, t=2)["parts"][0]["actions"] == []  # recovery alone
+            data["C"][3, c] = 97.
+            assert _signal(data, t=3)["parts"][0]["actions"][0]["size_pct"] == pytest.approx(.00375)
+
+
+@pytest.mark.parametrize("nifty_vol,sector_vol,market_mult,expected", [
+    (.10, .20, 1.5, .15), (.10, .10, 1.5, .20), (.40, .20, .5, .05),
+    (.80, .40, .25, None), (np.nan, .20, 1., .10),
+])
+def test_other_sizing_and_deadline_match_replay(nifty_vol, sector_vol, market_mult, expected):
+    data = _merged_data("CNXAUTO", 182)
+    data["feats"]["vol60"][1, data["names"].index("NIFTY")] = nifty_vol
+    data["feats"]["vol60"][1, data["names"].index("CNXAUTO")] = sector_vol
+    other = lab.COMBO_WIDE_OTHER["parts"][1]
+    out = lab.simulate(data, other, record=True)
+    sig = _signal(data)["parts"][1]
+    assert sig["market_mult"] == pytest.approx(market_mult)
+    if expected is None:
+        assert out["trades"] == [] and sig["actions"] == []
+        skip = next(r["action"] for r in sig["rows"] if r["index"] == "CNXAUTO")
+        assert "minimum" in skip["why"]
+        return
+    trade, = out["trades"]
+    buy, = sig["actions"]
+    assert trade["size_pct"] == pytest.approx(expected)
+    assert buy["size_pct"] == pytest.approx(expected)
+    deadline = data["cal"][2] + pd.Timedelta(days=155)
+    assert buy["sell_by"] == deadline.date().isoformat()
+    assert data["cal"][trade["exit_t"]] == deadline - pd.Timedelta(days=1)  # Saturday deadline
+    assert _signal(data, held=.22)["parts"][1]["actions"][0]["size_pct"] == pytest.approx(.03)
+
+
+def test_merged_sale_on_last_weekday_before_155_day_deadline():
+    data = _merged_data("CNXAUTO", 182)
+    buy, = _signal(data)["actions"]
+    lot = dict(buy, part=1, weight=buy["size_pct"])
+    # The fill is Friday 9 January. Day 155 falls on Saturday 13 June.
+    assert buy["sell_by"] == "2026-06-13"
+    t = data["cal"].get_loc("2026-06-11")
+    assert _signal(data, t - 1, lot["weight"], [lot])["actions"] == []
+    sell, = _signal(data, t, lot["weight"], [lot])["actions"]
+    assert sell["type"] == "SELL" and sell["rules"] == "callstart6"
+    assert sell["when"] == "at the close on 2026-06-12"
