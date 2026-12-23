@@ -445,6 +445,7 @@ def register_cosmic_backtest_routes(app, check_admin_auth, start_schedulers=True
     # ── Account strategies (core + blended) with the next-session signal (dip_live.py) ──────────
     #   GET  /api/admin/cosmic-dip/strategy          {status, results (latest.json or null), signal_log}
     #   POST /api/admin/cosmic-dip/strategy          refresh to the latest close {draws, accept?, replace?}
+    #   GET  /api/admin/cosmic-dip/strategy/workbook one account strategy's tables as .xlsx {id}
     #   PUT  /api/admin/cosmic-dip/strategy/active   choose the strategy being forward tested {id}
     from agents.cosmic_backtest import dip_live
 
@@ -459,6 +460,21 @@ def register_cosmic_backtest_routes(app, check_admin_auth, start_schedulers=True
         res = dip_runner.read_json(os.path.join(dip_live.live_dir(), "latest.json"))
         return jsonify({"status": live_status(), "results": res, "signal_log": dip_live.read_signal_log(),
                         "active": dip_live.read_active()})
+
+    @app.route("/api/admin/cosmic-dip/strategy/workbook", methods=["GET"])
+    def cosmic_dip_strategy_workbook():
+        _user, err = check_admin_auth()
+        if err:
+            return err
+        res = dip_runner.read_json(os.path.join(dip_live.live_dir(), "latest.json")) or {}
+        sid = request.args.get("id")
+        report = next((s for s in res.get("strategies") or [] if s["id"] == sid and s["kind"] == "account"), None)
+        if report is None:
+            return jsonify({"error": "no results for this strategy yet"}), 404
+        from agents.cosmic_backtest import dip_sections
+        return send_file(dip_sections.workbook(report, res), as_attachment=True,
+                         download_name="dip_%s_%s.xlsx" % (sid, res["prices_last_day"]),
+                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
     @app.route("/api/admin/cosmic-dip/strategy/active", methods=["PUT"])
     def cosmic_dip_strategy_active():

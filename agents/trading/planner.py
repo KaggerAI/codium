@@ -24,8 +24,11 @@ import math
 import numpy as np
 import pandas as pd
 
+from agents.cosmic_backtest import dip_gold
+
 BUY_COST = 0.0010     # brokerage, STT and charges allowance on a buy (the backtest uses about 0.07%)
 SELL_COST = 0.0010
+GOLD_KEY = "2:GOLD:trend"  # one position, including partial buys and reductions
 
 
 def _d(x):
@@ -162,7 +165,63 @@ def _alloc_frac(items):
     return [dict(e, key=k, frac=v / tot) for k, v, e in items]
 
 
-def daily_plan(s, settings, lots, declined, busy_keys, busy_lots, pick, price, value=None):
+def _gold_order(plan, sig, settings, lots, price, busy, declined, pending, external_qty=0):
+    """Resize the tracked gold position. Never sell unassigned broker holdings."""
+    gold = sig.get("gold")
+    if not gold or busy:
+        return
+    value = plan["notional"]
+    px = gold["close"]
+    owned = [l for l in lots if l["etf"] == dip_gold.SYMBOL and l["qty"] > 0]
+    qty = sum(l["qty"] for l in owned)
+    held = (qty + external_qty) * px
+    equity = 0.
+    for lot in lots if gold["target"] > 0 else ():
+        if lot["etf"] != dip_gold.SYMBOL:
+            mark = price(lot["etf"])
+            if not mark:
+                plan.setdefault("skipped", []).append(dict(idx="GOLD", reason="Missing equity price for gold sizing"))
+                return
+            equity += lot["qty"] * mark
+    # No credit for prospective sales. Reserve capacity for the paper equity book,
+    # additional catch-ups and any previously approved buys that are still pending.
+    purchases = sum(o["value"] for o in plan["orders"] if o["side"] == "BUY")
+    paper_room = 1 - sig["invested_after"] + gold["projected"]
+    room = min(value - equity - (purchases + pending) * (1 + BUY_COST), value * paper_room)
+    delta = dip_gold.order_value(gold["target"], value, held, room - held, gold["max_units"] * px)
+    why = ("GOLDBEES at the close · %.2f%% trend target before cash limits · 25%% cash reserve · "
+           "10%% volume limit" % (gold["target"] * 100))
+    # All fills share one position, but declining this order must not turn
+    # off every future purchase on that position.
+    decline_key = GOLD_KEY + ":" + sig["next_session"]
+    if delta > 0 and decline_key not in declined:
+        alloc = dict(key=GOLD_KEY, decline_key=decline_key, frac=1., part=2, idx="GOLD", kind="gold", rules="gold")
+        order = _buy("GOLD", {"etf": dip_gold.SYMBOL}, delta / (1 + BUY_COST), px, settings,
+                     [alloc], why, 100, timing="close")
+        if order.get("skip"):
+            plan.setdefault("skipped", []).append(order)
+            return
+        order["info"]["reserve"] = value * dip_gold.RESERVE
+    elif delta < 0 and qty:
+        units = min(qty, gold["max_units"], int(math.floor(-delta / px + 1e-8)))
+        if not units:
+            return
+        left, allocs = units, []
+        for lot in owned:
+            n = min(lot["qty"], left)
+            allocs.append(dict(lot_id=lot["id"], key=lot["model_key"], qty=n))
+            left -= n
+            if not left:
+                break
+        order = _sell(dip_gold.SYMBOL, "GOLD", units, px, settings, allocs, why, 100, timing="close")
+    else:
+        return
+    order["info"].update(gold_rebalance=True, mode=settings["mode"])
+    plan["orders"].append(order)
+
+
+def daily_plan(s, settings, lots, declined, busy_keys, busy_lots, pick, price, value=None,
+               pending_value=0., external_gold=0):
     """Orders for the next session. lots: your open lots of this strategy; declined: keys you chose not to copy;
     busy_keys / busy_lots: keys and lot ids already in an order that is approved, placed or waiting for cash.
     pick(idx, value) -> ETF pick; price(symbol) -> price."""
@@ -171,13 +230,14 @@ def daily_plan(s, settings, lots, declined, busy_keys, busy_lots, pick, price, v
     mlots = model_lots(s)
     by_key = {m["key"]: m for m in mlots}
     due = due_exits(mlots, nxt)
-    match = resolve_keys(lots, mlots, as_of)
+    equity_lots = [l for l in lots if l["model_key"] != GOLD_KEY]
+    match = resolve_keys(equity_lots, mlots, as_of)
     value = value if value is not None else notional(settings, lots, price)
     orders, skipped = [], []
 
     # 1. sells
     sells = {}
-    for l in lots:
+    for l in equity_lots:
         if l["id"] in busy_lots or l["qty"] <= 0:
             continue
         key = match.get(l["id"])
@@ -244,8 +304,11 @@ def daily_plan(s, settings, lots, declined, busy_keys, busy_lots, pick, price, v
             o = _buy(idx, pk, v, price((pk or {}).get("etf")), settings, _alloc_frac(items), why, pri)
             (skipped if o.get("skip") else orders).append(o)
             pri += 1
-    return {"as_of": as_of, "session": nxt, "notional": value, "orders": orders, "skipped": skipped,
+    plan = {"as_of": as_of, "session": nxt, "notional": value, "orders": orders, "skipped": skipped,
             "model_open": len(mlots)}
+    busy = GOLD_KEY in busy_keys or any(l["id"] in busy_lots for l in lots if l["model_key"] == GOLD_KEY)
+    _gold_order(plan, sig, settings, lots, price, busy, declined, pending_value, external_gold)
+    return plan
 
 
 def realign_plan(s, settings, lots, declined, holdings, pick, price, index_of, kind_of, value=None, busy_keys=(), pending=None):
@@ -257,7 +320,7 @@ def realign_plan(s, settings, lots, declined, holdings, pick, price, index_of, k
     as_of, nxt = sig["as_of"], sig["next_session"]
     mlots = model_lots(s)
     due = due_exits(mlots, nxt)
-    match = resolve_keys(lots, mlots, as_of)
+    match = resolve_keys([l for l in lots if l["model_key"] != GOLD_KEY], mlots, as_of)
     held_keys = {match.get(l["id"]) for l in lots if l["qty"] > 0}
     value = value if value is not None else notional(settings, lots, price)
     tol = settings["tolerance"] * value
@@ -288,7 +351,11 @@ def realign_plan(s, settings, lots, declined, holdings, pick, price, index_of, k
     # what you hold, by index (any ETF on that index counts)
     held = {}
     others = []
+    external_gold = 0
     for h in holdings:
+        if sig.get("gold") and h["symbol"].upper() == dip_gold.SYMBOL:
+            external_gold = max(0, h["qty"] - ledger_qty.get(dip_gold.SYMBOL, 0))
+            continue
         if not str(h.get("isin") or "").startswith("INF") and not index_of(h["symbol"]) and not h["symbol"].upper().startswith("SIM"):
             continue    # a stock, not an ETF: left alone
         idx = index_of(h["symbol"])
@@ -354,17 +421,23 @@ def realign_plan(s, settings, lots, declined, holdings, pick, price, index_of, k
                               "security_id": h.get("security_id"), "isin": h.get("isin"),
                               "lots": [{"key": m["key"], "part": m["part"], "weight": m["weight"], "kind": m["kind"],
                                         "exit_day": m["exit_day"], "stop_level": m["stop_level"]} for m in ms]})
-    return {"as_of": as_of, "session": nxt, "notional": value, "orders": orders, "lines": lines, "adopt": adopt,
+    plan = {"as_of": as_of, "session": nxt, "notional": value, "orders": orders, "lines": lines, "adopt": adopt,
             "targets": {k: sum(m["weight"] for m in v) * value for k, v in targets.items()}}
+    _gold_order(plan, sig, settings, lots, price, GOLD_KEY in busy_keys, declined,
+                sum(pending.values()), external_gold)
+    return plan
 
 
 def cash_check(orders, available):
     """What the selected, not yet placed buys need against the cash in Dhan, and how sells help.
     Returns need / available / shortfall now / shortfall if you wait for the sells / which buys fit now."""
     open_states = {"proposed", "approved", "awaiting_funds", "scheduled"}
-    buys = sorted([o for o in orders if o["side"] == "BUY" and o.get("selected", 1) and o["status"] in open_states],
+    # Only the opening buys can need a top-up. Gold buys shrink to fit at the
+    # close, and proceeds from a closing sale cannot pay for opening orders.
+    buys = sorted([o for o in orders if o["side"] == "BUY" and o.get("timing") != "close"
+                   and o.get("selected", 1) and o["status"] in open_states],
                   key=lambda o: o.get("priority", 0))
-    sells = [o for o in orders if o["side"] == "SELL" and o.get("selected", 1)
+    sells = [o for o in orders if o["side"] == "SELL" and o.get("timing") != "close" and o.get("selected", 1)
              and o["status"] in open_states | {"placing", "placed"}]
     need = sum(o["qty"] * o["limit_price"] * (1 + BUY_COST) for o in buys)
     freed = sum(o["qty"] * (o["ref_price"] or 0) * (1 - SELL_COST) for o in sells)

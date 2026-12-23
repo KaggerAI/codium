@@ -14,7 +14,8 @@ One refresh:
   2. dip_lab.prepare rebuilds the events, so the backtest runs through the latest close.
   3. For each strategy: the account backtest (Rs 1 cr, idle cash at 6.5%), its trades and open positions,
      year and month tables, curves against Nifty 50 / Nifty 500, the random-timing control, the same filters
-     with no Cosmic calls, and the signal for the next session.
+     with no Cosmic calls, the page's other sections (dip_sections: benchmarks, sectors, groups, costs), and the
+     signal for the next session.
   4. The next-session signal is appended to signal_log.jsonl once per close, so the page keeps a record of
      what the rules said on each day from the freeze date on.
 
@@ -35,7 +36,7 @@ import traceback
 import numpy as np
 import pandas as pd
 
-from agents.cosmic_backtest import dip_lab as L, dip_prices, dip_strategy as ds
+from agents.cosmic_backtest import dip_lab as L, dip_gold, dip_prices, dip_sections, dip_strategy as ds
 from agents.cosmic_backtest.dip_runner import Status, _clean, ensure_replay, read_json, refresh_prices, write_json
 from agents.cosmic_backtest.prices import data_dir
 
@@ -277,6 +278,28 @@ STRATEGIES.append({
     ],
 })
 
+_merged = next(s for s in STRATEGIES if s["id"] == "wide_other")
+STRATEGIES.append(dict(
+    _merged, id=dip_gold.STRATEGY, label="Scaled + 6-month calls and Other sectors + Gold (25% reserve)",
+    cfg=L.COMBO_WIDE_OTHER_GOLD, frozen_on="2026-12-23",
+    rules=[
+        _R("Equity orders have priority. Allocate remaining cash above 25% of the account to GOLDBEES. "
+           "Equity buys can use the reserve. A gold sale at the close cannot fund that morning’s trades."),
+        _R("Each of three trends contributes one third. Check for a positive 189-session return at week end. "
+           "If Friday is a holiday, use the prior week's final close at the first close of the new week. "
+           "Turn the second vote on 2% above the 200-day average and off 2% below it. "
+           "Turn the third on at a 200-day closing high and off at a 100-day closing low."),
+        _R("Multiply by 15% divided by 60-session annualised gold volatility, capped at 1. "
+           "Count HIGH and MEDIUM bullish calls minus bearish calls across all markets each day. "
+           "Keep full size when the 5-day average is below the 252-session median, otherwise halve it."),
+        _R("Rebalance gold at the next close. Ignore same-direction adjustments under 2% of the account. "
+           "Exits still apply. Cap each fill at 10% of the smaller of that day’s volume and the prior "
+           "20-session median. Reassess any remaining gap at the next close."),
+    ] + _merged["rules"][:-1] + [
+        _R("Idle cash earns 6.5% a year. Only equity holdings receive the 1% dividend allowance. "
+           "Gold uses NSE GOLDBEES prices and the same ETF cost assumptions as equity.")
+    ]))
+
 # The Rs 1 lakh-per-dip family as the backtest tab runs it (12 variants), for the rules list there.
 LAKH_RULES = [
     _R("Any bullish Cosmic call with a time window, of any length, on any of the 37 NSE indices (each from its "
@@ -445,6 +468,8 @@ def weekly_curves(series, exposure, data):
 
 def strategy_report(data, market, spec, draws, log):
     cfg = spec["cfg"]
+    if cfg.get("gold") and "gold" not in data:
+        dip_gold.prepare(data, live_dir(), log)
     parts = cfg.get("parts") or [cfg]          # a combo runs several rule sets on one account
     combo = len(parts) > 1
     start = cfg.get("entry") == "call_start"
@@ -546,17 +571,18 @@ def strategy_report(data, market, spec, draws, log):
             c2["dip"] = -0.015
         return c2
 
-    nocosmic = []
+    nocosmic, best_hold = [], None
     for h in L.NOCOSMIC_HOLDS:
-        if combo:
-            o2 = L.simulate(data, {"parts": [no_calls(p, h) for p in parts]}, events=[data["nocosmic"]] * len(parts))
-        else:
-            o2 = L.simulate(data, no_calls(cfg, h), events=data["nocosmic"])
+        control = dict(cfg, parts=[no_calls(p, h) for p in parts], no_gold_astro=True) if combo else no_calls(cfg, h)
+        o2 = L.simulate(data, control, events=[data["nocosmic"]] * len(parts) if combo else data["nocosmic"], record=True)
         m2 = L.metrics(o2["equity"], data)
+        if best_hold is None or m2["sharpe"] > best_hold[0]:
+            best_hold = (m2["sharpe"], h, o2, control)
         nocosmic.append({"hold": h, "buys": o2["n_buys"], "sharpe": m2["sharpe"], "cagr": m2["cagr"], "max_dd": m2["max_dd"]})
 
     # random timing: the same windows moved to random dates (a combo moves both rule sets' calls in each draw)
     placebo = None
+    rand = dip_sections.RandomTrades(dip_sections.dimensions(cfg, spec.get("parts")))
     if draws:
         rng = np.random.default_rng(23)
         moved = lambda p: (L.callstart_events(data, holds=(p["hold"],), rng=rng) if p.get("entry") == "call_start"
@@ -564,7 +590,17 @@ def strategy_report(data, market, spec, draws, log):
         sh = []
         for d in range(draws):
             ev = [moved(p) for p in parts] if combo else moved(cfg)
-            o = L.simulate(data, cfg, events=ev)
+            sample = data
+            if cfg.get("gold"):
+                f = data["gold"]
+                sentiment = f.astro.to_numpy().copy()
+                sentiment[t0:] = np.roll(sentiment[t0:], rng.integers(T - t0))
+                sample = dict(data, gold=f.assign(target=f.base * sentiment))
+            o = L.simulate(sample, cfg, events=ev, record=True)
+            try:
+                rand.add(sample, cfg, o)
+            except Exception as e:
+                rand.error = e
             mm = L.metrics(o["equity"], data)
             sh.append(mm["sharpe"] if mm else 0.0)
             if (d + 1) % 25 == 0:
@@ -576,12 +612,32 @@ def strategy_report(data, market, spec, draws, log):
                    "hist": np.histogram(sh, bins=24)[0].tolist(),
                    "hist_edges": [float(x) for x in np.histogram(sh, bins=24)[1]]}
 
+    # The page's extra tables. The next session's signal must come out even if one of them fails.
+    extra, more_curves = {}, {}
+    try:
+        if rand.error:
+            raise rand.error
+        extra["sections"], more_curves = dip_sections.build(data, spec, out, bh, best_hold[1:], rand,
+                                                            {x["id"]: x["label"] for x in STRATEGIES})
+    except Exception as e:
+        log("%s: result sections failed: %s: %s" % (spec["id"], type(e).__name__, e))
+        extra["sections_error"] = "%s: %s" % (type(e).__name__, e)
+    if cfg.get("gold"):
+        book = out["gold"]
+        fills = [dict(side="BUY" if f["value"] > 0 else "SELL",
+                      day=_d(cal[f["t"]]), signal_day=_d(cal[f["t"] - 1]),
+                      price=f["price"], value=f["value"], units=f["units"], fee=f["fee"],
+                      size_pct=f["size_pct"], forward=_d(cal[f["t"]]) > frozen)
+                 for f in book.fills]
+        extra["gold"] = dict(fills=fills, average=float(book.weights[t0:].mean()),
+                             peak=float(book.weights[t0:].max()), buys=book.buys)
     return {
+        **extra,
         "id": spec["id"], "kind": "account", "label": spec["label"], "rules": spec["rules"],
         "cfg": {k: v for k, v in cfg.items()},
         "metrics": m, "benchmarks": bench, "forward": fwd, "stats": stats,
         "years": year_rows(series), "months": month_returns(series["strategy"]),
-        "curves": weekly_curves(series, out["exposure_series"], data),
+        "curves": weekly_curves(dict(series, **{k: _series(v, data) for k, v in more_curves.items()}), out["exposure_series"], data),
         "trades": trades, "open_positions": opened,
         "nocosmic": nocosmic, "placebo": placebo,
         "signal": (next_signal_combo(data, spec, out, opened) if combo
@@ -615,7 +671,18 @@ def next_signal_combo(data, spec, out, opened):
             a["rules"] = spec["parts"][k]
         actions += sig["actions"]
         subs.append(sig)
-    return {"as_of": subs[0]["as_of"], "next_session": subs[0]["next_session"],
+    extra = {}
+    if spec["cfg"].get("gold"):
+        nav = out["equity"][-1] * L.CAPITAL
+        gold = out["gold"].signal(data, nav, state["cash_w"] * nav)
+        extra["gold"] = gold
+        invested += gold["held"]
+        state["gross_w"] += gold["projected"]
+        if abs(gold["change"]) * nav >= 1:
+            actions.append(dict(type="BUY" if gold["change"] > 0 else "SELL", index="GOLD",
+                                etf=dip_gold.SYMBOL, size_pct=abs(gold["change"]), rules="gold",
+                                when="next close", why="Gold rebalance at the next close"))
+    return {**extra, "as_of": subs[0]["as_of"], "next_session": subs[0]["next_session"],
             "nifty_below_200dma": subs[0]["nifty_below_200dma"], "invested": invested, "cash": cash,
             "invested_after": state["gross_w"], "actions": actions, "rows": [], "parts": subs}
 
@@ -1013,10 +1080,18 @@ def execute(draws=200, workers=None, log=print, fresh=False, trigger="manual", a
         data = L.prepare(refresh=True, log=log)
         market = ds.Market(dip_prices.load_closes(), opens=dip_prices.load_opens())
         reports = []
+        gold_error = None
         acct = [x for x in STRATEGIES if x["kind"] == "account"]
         for n, spec in enumerate(acct):
             status.update(progress=45 + int(42 * n / len(acct)), message="%s: backtest and %d random-timing draws (%ds)"
                           % (spec["label"], draws, time.time() - t0))
+            if spec["cfg"].get("gold"):
+                try:
+                    dip_gold.prepare(data, live_dir(), log)
+                except (OSError, ValueError, KeyError, ImportError) as e:
+                    gold_error = str(e)
+                    log("Gold strategy unavailable: %s" % e)
+                    continue
             reports.append(strategy_report(data, market, spec, draws, log))
         status.update(progress=88, message="Rs 1 lakh-per-dip strategies (%ds)" % (time.time() - t0))
         bucket_sets = {}
@@ -1027,7 +1102,7 @@ def execute(draws=200, workers=None, log=print, fresh=False, trigger="manual", a
         res = _clean({
             "generated_at": time.time(), "prices_last_day": _d(data["cal"][-1]), "price_check": price_check(),
             "frozen_on": FROZEN_ON,
-            "lakh_rules": LAKH_RULES,
+            "lakh_rules": LAKH_RULES, "gold_error": gold_error,
             "engine_replay": os.path.basename(ds.replay_file()), "capital": L.CAPITAL, "cash_rate": L.CASH_RATE,
             "div_yield": L.DIV_YIELD, "draws": draws, "trigger": trigger, "strategies": reports,
             "etf_checked": ETF_CHECKED, "etf_thin_cr": ETF_THIN_CR,

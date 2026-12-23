@@ -110,6 +110,21 @@ def q(sql, args=(), one=False):
             conn.close()
 
 
+def claim_close_order(oid, qty, value):
+    """Only one of the watcher and a concurrent manual placement can send this order."""
+    with _LOCK:
+        conn = connect()
+        try:
+            cur = conn.execute(
+                "UPDATE orders SET status='placing', qty=?, value=?, updated_at=? "
+                "WHERE id=? AND status IN ('approved','scheduled') AND timing='close' AND qty>=?",
+                (qty, value, time.time(), oid, qty))
+            conn.commit()
+            return cur.rowcount == 1
+        finally:
+            conn.close()
+
+
 def run(sql, args=()):
     with _LOCK:
         conn = connect()

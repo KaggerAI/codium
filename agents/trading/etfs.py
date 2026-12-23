@@ -15,6 +15,7 @@ qualifies (no churn). An order over 10% of the pick's daily turnover gets a warn
 parts, or split it with an alternate).
 """
 
+import datetime as dt
 import json
 import os
 import time
@@ -25,6 +26,7 @@ import pandas as pd
 from agents.trading import store
 
 TE_SLACK = 0.01
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 TD_SLACK = 0.005
 ADV_WARN = 0.10
 
@@ -59,10 +61,10 @@ def kind_of(symbol):
     return "equity"
 
 
-def _download(symbol, n_bars):
+def _download(symbol, n_bars, minutes=False):
     from agents.cosmic_backtest import dip_prices
-    df = dip_prices._download(symbol, tries=3, log=store.log, n_bars=n_bars)
-    return None if df is None else dip_prices._daily(df)
+    df = dip_prices._download(symbol, tries=3, log=store.log, n_bars=n_bars, minutes=minutes)
+    return df if df is None or minutes else dip_prices._daily(df)
 
 
 def refresh_metrics(indices, log=store.log):
@@ -149,7 +151,58 @@ def pick(index, order_value=0.0, held=()):
 # prices: holdings' last traded price first, then today's TradingView close (cached per day)
 # ---------------------------------------------------------------------------
 
-def prices(symbols, held_ltp=None, log=store.log):
+_FAILED = {}   # {symbol: time} of live lookups that failed: each takes about 30 s
+
+
+def _download_live(symbol, n_bars, **kw):
+    """Skip a lookup that failed in the last five minutes, or all of them once two have (the feed is down)."""
+    recent = [s for s, at in _FAILED.items() if time.time() - at < 300]
+    if symbol in recent or len(recent) > 1:
+        return None
+    df = _download(symbol, n_bars, **kw)
+    if df is None or not len(df):
+        _FAILED[symbol] = time.time()
+    else:
+        _FAILED.pop(symbol, None)
+    return df
+
+
+def current(at, now):
+    """Is a price fetched at `at` still the market price? For five minutes, or while nothing has traded since: from
+    15:45 IST (the feed runs 15 minutes late) to the next weekday's open."""
+    if now - at < 300:
+        return True
+    d = dt.datetime.fromtimestamp(now, IST)
+    settled = d.replace(hour=15, minute=45, second=0, microsecond=0)
+    if d.weekday() < 5 and d.replace(hour=9, minute=15, second=0, microsecond=0) <= d < settled:
+        return False
+    while settled > d or settled.weekday() >= 5:
+        settled -= dt.timedelta(days=1)
+    return at >= settled.timestamp()
+
+
+def session(symbol, day):
+    """{open, high, low, done} for the first session on or after `day` (a date), or None until the feed has it (about
+    9:30). Read from 1-minute bars: an ETF's daily bar often opens on a stray print, up to 3.9% from the 9:15 price in
+    Dec 2026. The feed keeps about 13 sessions; for an older one only `done` is returned."""
+    df = _download_live(symbol, 5000, minutes=True)
+    if df is None or not len(df):
+        return None
+    dates = pd.to_datetime(df.index).date
+    if dates[0] >= day:
+        return {"done": True}
+    df = df[dates >= day]
+    if not len(df):
+        return None
+    first = pd.to_datetime(df.index[0]).date()
+    df = df[pd.to_datetime(df.index).date == first]
+    now = dt.datetime.fromtimestamp(time.time(), IST)
+    return {"open": float(df["open"].iloc[0]), "high": float(df["high"].max()), "low": float(df["low"].min()),
+            "done": now.date() > first or (now.hour, now.minute) >= (15, 45)}
+
+
+def prices(symbols, held_ltp=None, log=store.log, live=False):
+    """live=True (the simulated broker) reuses a cached price only while it is `current`."""
     held_ltp = {k.upper(): v for k, v in (held_ltp or {}).items() if v}
     path = _path("etf_prices.json")
     try:
@@ -163,10 +216,10 @@ def prices(symbols, held_ltp=None, log=store.log):
             out[s] = {"price": float(held_ltp[s]), "source": "Dhan last traded price"}
             continue
         c = cache.get(s)
-        if c and time.time() - c.get("at", 0) < 3 * 3600:
+        if c and (current(c.get("at", 0), time.time()) if live else time.time() - c.get("at", 0) < 3 * 3600):
             out[s] = c
             continue
-        df = _download(s, 5)
+        df = (_download_live if live else _download)(s, 5)
         if df is not None and len(df):
             c = {"price": float(df["close"].iloc[-1]), "date": df.index[-1].date().isoformat(),
                  "source": "TradingView close", "at": time.time()}

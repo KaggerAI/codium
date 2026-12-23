@@ -4838,7 +4838,8 @@ def api_portfolio_ai_chat():
     """
     AI Portfolio Manager chat endpoint.
     Accepts { message, history? } and returns AI response with full portfolio context.
-    Uses gpt-5.5 with Perplexity sonar-pro as its search tool.
+    Uses gpt-5.4 with Perplexity sonar-pro as its search tool. Not gpt-5.5: that model is
+    outside the complimentary daily OpenAI allowance and bills at standard rates (see agents/base.py).
     """
     from flask import session as flask_session
     user_id = flask_session.get('user_id')
@@ -4943,7 +4944,7 @@ RESPONSE STYLE:
         ai_response = "I couldn't finish my analysis in time. Please try again."
         for _ in range(3):
             response = openai.chat.completions.create(
-                model="gpt-5.5",
+                model="gpt-5.4",
                 messages=messages,
                 temperature=1,
                 tools=tools

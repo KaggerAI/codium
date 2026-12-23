@@ -4,7 +4,7 @@ service.py - the trading flow for your account: batches, approval, placement, fi
 Order states
   proposed        in a batch, waiting for your approval
   skipped         you unticked it
-  scheduled       approved; a sell due at a close, placed at 15:15 IST that day
+  scheduled       approved close order, eligible from 15:15 IST that day
   awaiting_funds  approved buy that the cash in Dhan can't cover yet (you get told how much to add)
   placing/placed  sent to the broker (after-market order when the market is shut, a day order when it is open)
   traded / part_filled / rejected / cancelled / expired / manual (you placed it yourself in Dhan)
@@ -21,6 +21,7 @@ import threading
 import time
 
 from agents.trading import etfs, notify, planner, store
+from agents.cosmic_backtest import dip_gold, dip_prices
 from agents.trading.dhan import (FINAL, Dhan, DhanError, generate_token, instrument, parse_expiry, parse_totp_secret,
                                  token_expiry, totp_code)
 from agents.trading.notify import rs
@@ -421,7 +422,11 @@ def build_daily(force=False, send=True):
     busy_keys = {a.get("key") for o in busy if o["side"] == "BUY" for a in o["allocs"]}
     busy_lots = {a.get("lot_id") for o in busy if o["side"] == "SELL" for a in o["allocs"]}
     declined = {r["model_key"] for r in store.q("SELECT model_key FROM declined WHERE strategy = ?", (st["strategy"],))}
-    plan = planner.daily_plan(s, st, ctx.lots, declined, busy_keys, busy_lots, ctx.pick, ctx.price, ctx.notional())
+    pending = sum(o["qty"] * (o["limit_price"] or 0) for o in busy if o["side"] == "BUY")
+    external = sum(h["qty"] for h in ctx.holdings if h["symbol"].upper() == dip_gold.SYMBOL)
+    external -= sum(l["qty"] for l in ctx.lots if l["etf"] == dip_gold.SYMBOL)
+    plan = planner.daily_plan(s, st, ctx.lots, declined, busy_keys, busy_lots, ctx.pick, ctx.price,
+                              ctx.notional(), pending, max(0, external))
     bid = _insert_batch(st["strategy"], "daily", plan, {"notional": plan["notional"], "skipped": plan["skipped"],
                                                         "broker_error": ctx.err, "label": s["label"]})
     if not plan["orders"]:
@@ -440,7 +445,7 @@ def build_daily(force=False, send=True):
         lines += [_order_line(o) for o in b["orders"]]
         lines.append("Sizes are on your notional account of %s." % rs(plan["notional"]))
         lines += _cash_lines(cash, ctx.err)
-        lines.append("Approve before 8:55 AM so the orders go in for the open.")
+        lines.append("Approve before 8:55 AM for opening orders. Approved close orders wait until 15:15 IST.")
         notify.send("daily:%d" % bid, "Kagger: %d order%s for %s - approve" % (
             len(plan["orders"]), "s" if len(plan["orders"]) > 1 else "", plan["session"]), lines)
     return bid
@@ -476,15 +481,16 @@ def build_realign():
     store.run("UPDATE batches SET status = 'closed' WHERE strategy = ? AND kind = 'realign' AND status = 'proposed'",
               (st["strategy"],))
     declined = {r["model_key"] for r in store.q("SELECT model_key FROM declined WHERE strategy = ?", (st["strategy"],))}
-    busy = [o for o in active_orders(st["strategy"]) if o["side"] == "BUY"]
+    active = active_orders(st["strategy"])
+    busy = [o for o in active if o["side"] == "BUY"]
     pending = {}
     for o in busy:
         pending[o["idx"]] = pending.get(o["idx"], 0.0) + o["qty"] * (o["limit_price"] or 0)
     plan = planner.realign_plan(s, st, ctx.lots, declined, ctx.holdings, ctx.pick, ctx.price, etfs.index_of, etfs.kind_of,
-                                ctx.notional(), {a.get("key") for o in busy for a in o["allocs"]}, pending)
+                                ctx.notional(), {a.get("key") for o in active for a in o["allocs"]}, pending)
     bid = _insert_batch(st["strategy"], "realign", plan, {"notional": plan["notional"], "lines": plan["lines"],
                                                           "adopt": plan["adopt"], "targets": plan["targets"],
-                                                          "label": s["label"]})
+                                                          "skipped": plan.get("skipped", []), "label": s["label"]})
     b = batch(bid)
     b["info"]["cash"] = _cash_for(bid, ctx.funds["available"])
     _set_batch(bid, info=b["info"])
@@ -502,6 +508,16 @@ def approve(bid, selected_ids, decline_unselected=False):
         raise ValueError("this batch is not waiting for approval")
     st = store.get_settings()
     selected_ids = {int(x) for x in selected_ids}
+    gold = next((o for o in b["orders"] if o["id"] in selected_ids and o["info"].get("gold_rebalance")), None)
+    if gold:
+        if st["strategy"] != b["strategy"] or st["mode"] == "off" or st["mode"] != gold["info"]["mode"]:
+            raise ValueError("This gold proposal is no longer for the selected trading account.")
+        existing = store.q(
+            "SELECT o.id FROM orders o JOIN batches b ON b.id=o.batch_id WHERE b.strategy=? AND b.session=? "
+            "AND o.idx='GOLD' AND (o.status IN ('approved','scheduled','placing','placed','awaiting_funds') "
+            "OR o.filled_qty>0) LIMIT 1", (b["strategy"], b["session"]), one=True)
+        if existing:
+            raise ValueError("A gold rebalance is already approved or filled for this session.")
     for o in b["orders"]:
         if o["status"] != "proposed":
             continue
@@ -512,7 +528,7 @@ def approve(bid, selected_ids, decline_unselected=False):
             if decline_unselected and o["side"] == "BUY":
                 for a in o["allocs"]:
                     store.run("INSERT OR IGNORE INTO declined (strategy, model_key, at) VALUES (?, ?, ?)",
-                              (b["strategy"], a["key"], time.time()))
+                              (b["strategy"], a.get("decline_key", a["key"]), time.time()))
     if b["kind"] == "realign":
         _adopt(b, selected_ids)
     _set_batch(bid, status="approved")
@@ -572,16 +588,30 @@ def _security(b, symbol, holdings):
 def _place_one(b, o, holdings, now=None, fill_now=False):
     now = now or ist()
     sec, isin = _security(b, o["etf"], holdings)
+    if o["info"].get("gold_rebalance"):
+        # A volume or security lookup can outlast the session. Do not send this
+        # order as an after-market order or race another watcher after approval.
+        if b.name != "sim":
+            fresh = ist()
+            if fresh.date() != now.date() or not market_open(fresh):
+                _set_order(o["id"], status="expired", error="Gold trading window ended.")
+                return False
+        if not store.claim_close_order(o["id"], o["qty"], o["value"]):
+            return False
     corr = "kg-%d-%d" % (o["batch_id"], o["id"])
-    price = o["limit_price"]
+    price, ref = o["limit_price"], o["ref_price"]
     amo = not market_open(now)
-    if not amo and o["side"] == "SELL" and o["timing"] == "close":
-        ltp = next((h["ltp"] for h in holdings if h["symbol"].upper() == o["etf"].upper() and h.get("ltp")), None)
+    if not amo and (o["timing"] == "close" or b.name == "sim"):
+        ltp = b.quote(o["etf"]) if b.name == "sim" else next(
+            (h["ltp"] for h in holdings if h["symbol"].upper() == o["etf"].upper() and h.get("ltp")), None)
         if ltp:
-            price = planner.round_tick(ltp * (1 - store.get_settings()["close_sell_band"]), up=False)
+            ref = ltp   # the simulator fills an order sent during the session at this price
+            # Price a closing sell off the live quote, or it cannot fill on a day the ETF has fallen.
+            if o["side"] == "SELL" and o["timing"] == "close":
+                price = planner.round_tick(ltp * (1 - store.get_settings()["close_sell_band"]), up=False)
     _set_order(o["id"], status="placing", security_id=sec, isin=isin, correlation_id=corr, limit_price=price)
     try:
-        kw = {"ref": o["ref_price"], "symbol": o["etf"], "fill_now": fill_now} if b.name == "sim" else {}
+        kw = {"ref": ref, "symbol": o["etf"], "fill_now": fill_now} if b.name == "sim" else {}
         r = b.place(o["side"], sec, o["qty"], price, amo=amo, amo_time="OPEN", correlation_id=corr, **kw)
         _set_order(o["id"], status="placed", broker_order_id=r["order_id"], placed_at=time.time(), error=None)
         store.event("order", "placed %s %d %s at %.2f%s (order %s)" % (o["side"], o["qty"], o["etf"], price,
@@ -599,10 +629,56 @@ def _place_one(b, o, holdings, now=None, fill_now=False):
         return False
 
 
+def _gold_volume(day):
+    # Today's developing bar is used only as a lower bound for execution volume.
+    # It must never be fed into the historical or next-session signals.
+    bars = dip_prices._download(dip_gold.SYMBOL, tries=2, log=store.log, n_bars=3)
+    if bars is None or bars.empty or "volume" not in bars:
+        return 0
+    last = bars.sort_index().iloc[-1]
+    if last.name.date() != day or not (0 < last.volume < float("inf")):
+        return 0
+    return int(last.volume)
+
+
+def _place_gold(b, order, session, holdings, now, fill_now, st):
+    """Both sides wait for the approved session. Never turn a missed close into an AMO."""
+    if st["mode"] != order["info"]["mode"]:
+        _set_order(order["id"], status="expired", error="Broker mode changed. Build a new gold proposal.")
+        return False
+    day = now.date().isoformat()
+    if day > session or (day == session and (now.hour, now.minute) >= (15, 30)):
+        _set_order(order["id"], status="expired", error="Gold trading window ended. Reassess at the next close.")
+        return False
+    if day < session or (now.hour, now.minute) < (15, 15) or not market_open(now):
+        _set_order(order["id"], status="scheduled")
+        return False
+    max_units = int(_gold_volume(now.date()) * dip_gold.PARTICIPATION)
+    qty = min(order["qty"], max_units)
+    if order["side"] == "BUY":
+        # Broker cash is a second constraint, over and above the modeled allocation.
+        left = b.funds()["available"] - order["info"]["reserve"]
+        waiting = sum(o["qty"] * o["limit_price"] * (1 + planner.BUY_COST)
+                      for o in active_orders(st["strategy"]) if o["side"] == "BUY" and o["idx"] != "GOLD"
+                      and o["status"] in ("approved", "awaiting_funds", "scheduled"))
+        qty = min(qty, int((left - waiting) // (order["limit_price"] * (1 + planner.BUY_COST))))
+        if qty * order["limit_price"] < st["min_order"]:
+            qty = 0
+    else:
+        qty = min(qty, sum(h.get("available_qty", h["qty"]) or 0 for h in holdings
+                           if h["symbol"].upper() == dip_gold.SYMBOL))
+    if qty <= 0:
+        _set_order(order["id"], status="scheduled",
+                   error="Waiting for gold volume, available units or cash above the reserve.")
+        return False
+    if qty < order["qty"]:
+        order.update(qty=qty, value=qty * (order["limit_price"] if order["side"] == "BUY" else order["ref_price"]))
+    return _place_one(b, order, holdings, now, fill_now)
+
+
 def place(bid=None, st=None, fill_now=False, now=None, buys=True):
-    """Send approved orders that can go now: sells at the open now; sells at a close wait for 15:15 that day; buys
-    while the cash lasts (the rest wait for funds and you are told how much to add). buys=False (the watcher's 15:15
-    run) sends only sells: a buy waiting for cash goes in only on your approval or your 'Place ready orders'."""
+    """Place opening orders first. The 15:15 watcher (buys=False) may place
+    scheduled sales and gold rebalances but cannot retry unfunded equity buys."""
     st = st or store.get_settings()
     now = now or ist()
     b = broker(st)
@@ -610,9 +686,14 @@ def place(bid=None, st=None, fill_now=False, now=None, buys=True):
     batches = [bid] if bid else [r["id"] for r in store.q("SELECT id FROM batches WHERE strategy = ? AND status = 'approved'",
                                                             (st["strategy"],))]
     placed = 0
+    gold = []
     for x in batches:
         bt = batch(x)
         for o in bt["orders"]:
+            if o["info"].get("gold_rebalance"):
+                if bt["strategy"] == st["strategy"] and o["status"] in ("approved", "scheduled"):
+                    gold.append((o, bt["session"]))
+                continue
             if o["side"] != "SELL" or o["status"] not in ("approved", "scheduled"):
                 continue
             close_day = bt["session"] if o["timing"] == "close" else None
@@ -622,14 +703,12 @@ def place(bid=None, st=None, fill_now=False, now=None, buys=True):
                     _set_order(o["id"], status="scheduled")
                 continue
             placed += _place_one(b, o, holdings, now, fill_now)
-    if not buys:
-        return {"placed": placed}
-    avail = b.funds()["available"]
-    for x in batches:
+    avail = b.funds()["available"] if buys else 0
+    for x in (batches if buys else []):
         bt = batch(x)
-        buys = sorted([o for o in bt["orders"] if o["side"] == "BUY" and o["status"] in ("approved", "awaiting_funds")],
-                      key=lambda o: o["priority"])
-        for o in buys:
+        ready = sorted([o for o in bt["orders"] if o["side"] == "BUY" and not o["info"].get("gold_rebalance")
+                        and o["status"] in ("approved", "awaiting_funds")], key=lambda o: o["priority"])
+        for o in ready:
             cost = o["qty"] * o["limit_price"] * (1 + planner.BUY_COST)
             if cost <= avail:
                 if _place_one(b, o, holdings, now, fill_now):
@@ -637,6 +716,10 @@ def place(bid=None, st=None, fill_now=False, now=None, buys=True):
                     placed += 1
             elif o["status"] != "awaiting_funds":
                 _set_order(o["id"], status="awaiting_funds")
+    for order, session in gold:
+        placed += _place_gold(b, order, session, holdings, now, fill_now, st)
+    if not buys:
+        return {"placed": placed}
     summary = cash_summary(st)
     if summary["waiting"]:
         c = summary["cash"]
@@ -707,7 +790,8 @@ def _apply_fill(o, filled, avg):
         if allocs:
             shares = [int(delta * a["frac"]) for a in allocs]
             shares[max(range(len(allocs)), key=lambda i: allocs[i]["frac"])] += delta - sum(shares)
-            src = "realign" if bt["kind"] == "realign" else ("signal" if (o.get("priority") or 0) < 50 else "catch-up")
+            src = "realign" if bt["kind"] == "realign" else (
+                "signal" if (o.get("priority") or 0) < 50 or o["idx"] == "GOLD" else "catch-up")
             for a, n in zip(allocs, shares):
                 if n > 0:
                     _add_lot(bt["strategy"], a, o["idx"] or a.get("idx"), o["etf"], o.get("security_id"), o.get("isin"),
@@ -819,12 +903,19 @@ def watcher_tick(now=None):
 
     weekday = now.weekday() < 5
     orders = active_orders(st["strategy"])
-    # sells due at a close: placed at 15:15 on their day
-    if weekday and (15, 15) <= hm < (15, 29) and any(o["status"] == "scheduled" for o in orders):
+    # Approved close orders, including both sides of a gold rebalance.
+    for o in orders:
+        if o["status"] in ("scheduled", "approved") and o["info"].get("gold_rebalance"):
+            session = batch(o["batch_id"])["session"]
+            if today > session or (today == session and hm >= (15, 30)):
+                _set_order(o["id"], status="expired", error="Missed the approved gold close.")
+    if weekday and (15, 15) <= hm < (15, 29) and any(
+            o["status"] == "scheduled" or o["status"] == "approved" and o["info"].get("gold_rebalance")
+            for o in orders):
         try:
             place(None, st, now=now, buys=False)
         except Exception as e:
-            store.event("order", "scheduled sells failed: %s" % e)
+            store.event("order", "scheduled close orders failed: %s" % e)
 
     # cash nudges for buys waiting on funds
     waiting = [o for o in orders if o["status"] == "awaiting_funds"]
@@ -921,7 +1012,8 @@ def state():
            "has_app_secret": bool(store.get_secret("dhan_app_secret")), "now_ist": ist().isoformat()}
     s = load_report(st["strategy"])
     out["report"] = None if not s else {"as_of": s["signal"]["as_of"], "next_session": s["signal"]["next_session"],
-                                        "label": s["label"], "open_lots": len(s.get("open_positions") or [])}
+                                        "label": s["label"], "open_lots": len(s.get("open_positions") or []),
+                                        "gold": s["signal"].get("gold")}
     ctx = Ctx(st, st["strategy"]) if st["mode"] != "off" else None
     out["broker_error"] = ctx.err if ctx else None
     out["funds"] = ctx.funds if ctx else None

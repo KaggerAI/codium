@@ -1,14 +1,31 @@
 {
   "success": true,
-  "ran_at": "2026-12-19 23:53:57 IST",
+  "ran_at": "2026-12-23 00:25:07 IST",
   "dry_run": false,
-  "sitemap_entries": 6002,
+  "sitemap_entries": 6003,
   "rows_before": 6210,
-  "rows_after": 6210,
-  "added": 0,
-  "added_tickers": [],
-  "updated": 0,
-  "updates": [],
+  "rows_after": 6213,
+  "added": 3,
+  "added_tickers": [
+    "13193506",
+    "15050162",
+    "17156389"
+  ],
+  "updated": 3,
+  "updates": [
+    {
+      "trendlyne_id": "1448440",
+      "Stock Name": "Auro Impex Chemicals Ltd -> Auro Impex Power Ltd"
+    },
+    {
+      "trendlyne_id": "3752920",
+      "Ticker": "17210264 -> KBUILD"
+    },
+    {
+      "trendlyne_id": "3753658",
+      "Ticker": "17240026 -> SDE"
+    }
+  ],
   "ambiguous": [
     {
       "trendlyne_id": "4596",
@@ -188,5 +205,5 @@
   ],
   "conflicts": [],
   "error": null,
-  "duration_seconds": 0.4
+  "duration_seconds": 0.8
 }

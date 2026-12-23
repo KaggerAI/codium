@@ -36,7 +36,7 @@ import time
 import numpy as np
 import pandas as pd
 
-from agents.cosmic_backtest import dip_prices, dip_strategy as ds
+from agents.cosmic_backtest import dip_gold, dip_prices, dip_strategy as ds
 
 CASH_RATE = 0.065                    # liquid fund, also the Sharpe risk-free rate
 DIV_YIELD = 0.010                    # index dividends net of ETF expense, per year
@@ -115,6 +115,9 @@ COMBO_WIDE_OTHER = {"parts": [
     dict(WIDE_STRATEGY, short_exclude=OTHER6, tier_above200=True),
     dict(CALLSTART_STRATEGY, hold=155, market_vol_target=0.20, market_mult_cap=1.5, ticket_cap=0.20),
 ]}
+
+
+COMBO_WIDE_OTHER_GOLD = dict(COMBO_WIDE_OTHER, gold=True)
 
 
 def lab_dir():
@@ -416,7 +419,7 @@ def simulate(data, cfg, end_t=None, events=None, record=False):
     t0 = data["first_t"]
     sec_cap = [p.get("sec_cap", 0.25) for p in parts]
     gross_cap = [p.get("gross_cap", 1.0) for p in parts]
-    buy_cost, sell_cost = ds.cost_model(HS)
+    buy_cost, sell_cost = ds.cost_model(cfg.get("half_spread", HS))   # half_spread: the cost sensitivity table
     b_rate = buy_cost(1.0)  # proportional part; buy cost has no fixed fee
 
     buys_by_t = {}
@@ -428,6 +431,7 @@ def simulate(data, cfg, end_t=None, events=None, record=False):
     pos_units = np.zeros(len(S))
     sells_open, sells_close = {}, {}
     capital = float(cfg.get("capital", CAPITAL))   # rupees: the DP charge per sell is a fixed Rs 15.34
+    gold = dip_gold.Book(data, cfg, record) if cfg.get("gold") else None
     cash, eq = capital, np.full(T, np.nan)
     eq[:t0] = capital
     expo = np.zeros(T)
@@ -442,6 +446,9 @@ def simulate(data, cfg, end_t=None, events=None, record=False):
         opn = np.where(np.isfinite(O[t]), O[t], close)
         cash *= 1 + RF_D
         cash += DIV_D * float(units @ prev_close)
+        if gold:
+            # Use the prior ETF mark. No sale at tonight's close can fund this morning's equity buys.
+            account = cash + float(units @ prev_close) + gold.value
         # stop exits at the open
         for n in sells_open.pop(t, ()):
             g = pos_units[n] * opn[cols[n]]
@@ -451,12 +458,12 @@ def simulate(data, cfg, end_t=None, events=None, record=False):
                 sleeve[part[n], cols[n]] -= pos_units[n]
             turnover += g
             if record:
-                trades[n]["exit_t"], trades[n]["proceeds"] = t, g - sell_cost(g)
+                trades[n].update(exit_t=t, proceeds=g - sell_cost(g), exit_open=True)
         # buys at the open, sized on the previous close
         if t in buys_by_t:
             # Neither opening stops nor earlier orders in this batch change the sizing input.
             f_frac = [base_fraction(p, part_expo[k, t - 1]) for k, p in enumerate(parts)]
-            equity = cash + float(units @ prev_close)
+            equity = account if gold else cash + float(units @ prev_close)
             for n in buys_by_t[t]:
                 c, k = cols[n], part[n]
                 amt = f_frac[k] * mult[n] * equity
@@ -486,6 +493,8 @@ def simulate(data, cfg, end_t=None, events=None, record=False):
                     trades[n] = {"n": n, "col": c, "fill_t": t, "amt": amt, "size_pct": amt / equity,
                                  "px": px, "exit_t": None, "proceeds": None,
                                  "wlen": int(S["wlen"].values[n]), "mult": float(mult[n]), "part": int(k)}
+        if gold:
+            cash = gold.rebalance(t, account, cash, buy_cost, sell_cost)
         # window-end exits at the close
         for n in sells_close.pop(t, ()):
             g = pos_units[n] * close[cols[n]]
@@ -497,17 +506,25 @@ def simulate(data, cfg, end_t=None, events=None, record=False):
             if record:
                 trades[n]["exit_t"], trades[n]["proceeds"] = t, g - sell_cost(g)
         inv = float(units @ close)
-        eq[t] = cash + inv
-        expo[t] = inv / eq[t] if eq[t] > 0 else 0.0
+        invested = inv + (gold.value if gold else 0.)
+        eq[t] = cash + invested
+        expo[t] = invested / eq[t] if eq[t] > 0 else 0.0
+        if gold:
+            gold.weights[t] = gold.value / eq[t]
         if K > 1:
             part_expo[:, t] = (sleeve @ close) / eq[t] if eq[t] > 0 else 0.0
         prev_close = close
+    if gold:
+        turnover += gold.turnover
+        n_buys += gold.buys
     out = {"equity": eq / capital, "n_buys": n_buys, "turnover": turnover / capital,
            "exposure": float(expo[t0:T].mean()), "exposure_series": expo,
            "n_buys_part": n_buys_part, "part_exposure": part_expo}
     if record:
+        if gold:
+            out["gold"] = gold
         out["trades"] = [trades[k] for k in sorted(trades)]
-        out["selected"] = S
+        out["selected"], out["mult"] = S, mult   # every buy the rules asked for, bought or not
         out["cash"], out["units"] = cash, units.copy()  # rupees and index units at the last day
     return out
 
